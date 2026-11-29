@@ -456,6 +456,29 @@ test('REST API (Brief Slide 12 & 13): enforces 200/201/401/403/404/422 contracts
     const unauthRes = await fetch(`${baseUrl}/shipments`);
     assert.equal(unauthRes.status, 401);
 
+    // 1b. Login with wrong password -> 401 (verifies server-side scrypt hash check)
+    const badLoginRes = await fetch(`${baseUrl}/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'budisiregar@cargotrace.id', password: 'wrong-password' }),
+    });
+    assert.equal(badLoginRes.status, 401);
+
+    // 1c. Self-registration ignores privileged role payload and enforces CUSTOMER (Brief Slide 16)
+    const regRes = await fetch(`${baseUrl}/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'External Shipper',
+        email: 'shipper@external.co.id',
+        password: 'password123',
+        role: 'ADMIN',
+      }),
+    });
+    assert.equal(regRes.status, 201);
+    const regJson = (await regRes.json()) as { user: User };
+    assert.equal(regJson.user.role, UserRole.CUSTOMER);
+
     // 2. Login with valid Operator credentials -> 200 + token
     const loginRes = await fetch(`${baseUrl}/login`, {
       method: 'POST',

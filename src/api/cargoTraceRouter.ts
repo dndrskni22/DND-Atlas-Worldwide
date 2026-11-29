@@ -1,4 +1,6 @@
 import express, { Request, Response, NextFunction } from 'express';
+import crypto from 'node:crypto';
+import path from 'node:path';
 import {
   SEED_USERS,
   SEED_CARRIERS,
@@ -34,6 +36,21 @@ import {
   UserRole,
 } from '../types/cargotrace';
 
+export function hashPasswordScrypt(plainPassword: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(plainPassword, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+export function verifyPasswordScrypt(plainPassword: string, storedHash: string): boolean {
+  const [salt, keyHex] = storedHash.split(':');
+  if (!salt || !keyHex) return false;
+  const keyBuffer = Buffer.from(keyHex, 'hex');
+  const derivedBuffer = crypto.scryptSync(plainPassword, salt, 64);
+  if (keyBuffer.length !== derivedBuffer.length) return false;
+  return crypto.timingSafeEqual(keyBuffer, derivedBuffer);
+}
+
 /**
  * Stateful in-memory repository initialized from realistic seed data (Brief Slide 12 & 13).
  * Exported as a factory so automated tests can spin up isolated API instances.
@@ -41,6 +58,13 @@ import {
 export function createCargoTraceApiRouter() {
   const router = express.Router();
   router.use(express.json());
+
+  // Security headers on all API responses (Brief Slide 13 & Slide 16)
+  router.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
 
   const users: User[] = structuredClone(SEED_USERS);
   const carriers: Carrier[] = structuredClone(SEED_CARRIERS);
@@ -52,6 +76,13 @@ export function createCargoTraceApiRouter() {
   const notifications = structuredClone(SEED_NOTIFICATIONS);
   const auditLogs = structuredClone(SEED_AUDIT_LOGS);
   const settings = structuredClone(INITIAL_GROUP_SETTINGS);
+
+  // Server-side scrypt password hash store (Brief Slide 16: Password hashing)
+  const configuredSeedPassword = process.env.CARGOTRACE_DEMO_PASSWORD || 'password123';
+  const initialSeedHash = hashPasswordScrypt(configuredSeedPassword);
+  const passwordHashes = new Map<number, string>(
+    users.map((u) => [u.id, initialSeedHash])
+  );
 
   // Token store mapping Bearer token -> user_id (Sanctum-style personal access token)
   const tokens = new Map<string, number>([
@@ -123,7 +154,8 @@ export function createCargoTraceApiRouter() {
         .toUpperCase(),
     };
     users.push(newUser);
-    const token = `ct-pat-${newUser.id}-${Date.now()}`;
+    passwordHashes.set(newUser.id, hashPasswordScrypt(String(password)));
+    const token = `ct-pat-${newUser.id}-${crypto.randomBytes(16).toString('hex')}`;
     tokens.set(token, newUser.id);
     res.status(201).json({
       message: 'Account registered successfully.',
@@ -144,14 +176,15 @@ export function createCargoTraceApiRouter() {
     const found = users.find(
       (u) => u.email.toLowerCase() === String(email).trim().toLowerCase()
     );
-    if (!found || String(password).length < 4) {
+    const storedHash = found ? passwordHashes.get(found.id) : undefined;
+    if (!found || !storedHash || !verifyPasswordScrypt(String(password), storedHash)) {
       res.status(401).json({
         error: 'Invalid Credentials',
         message: 'Invalid email or password.',
       });
       return;
     }
-    const token = `ct-pat-${found.id}-${Date.now()}`;
+    const token = `ct-pat-${found.id}-${crypto.randomBytes(16).toString('hex')}`;
     tokens.set(token, found.id);
     res.status(200).json({
       message: 'Authenticated successfully.',
@@ -738,8 +771,21 @@ export function createCargoTraceApiRouter() {
 
   // Downloadable MySQL 8.0 Schema & Seed SQL dump for VPS deployment (Brief Slide 11 & 14)
   router.get('/database/sql-dump', (_req: Request, res: Response) => {
-    const sqlPath = `${process.cwd()}/database/mysql_schema_and_seed.sql`;
+    const baseDir = path.resolve(process.cwd(), 'database');
+    const sqlPath = path.resolve(baseDir, 'mysql_schema_and_seed.sql');
+    if (!sqlPath.startsWith(baseDir + path.sep)) {
+      res.status(403).json({ error: 'Forbidden', message: 'Invalid file path.' });
+      return;
+    }
     res.download(sqlPath, 'cargotrace_mysql_schema_and_seed.sql');
+  });
+
+  // Safe JSON error handler that never leaks stack traces (Brief Slide 13)
+  router.use((_err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    res.status(500).json({
+      error: 'Internal Server Error',
+      message: 'An unexpected error occurred while processing the request.',
+    });
   });
 
   return router;

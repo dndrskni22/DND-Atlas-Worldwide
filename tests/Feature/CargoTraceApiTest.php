@@ -34,6 +34,16 @@ class CargoTraceApiTest extends TestCase
         ]);
         $goodLogin->assertStatus(200)
             ->assertJsonStructure(['access_token', 'token_type', 'user']);
+
+        // Self-registration ignores any privileged 'role' payload and enforces CUSTOMER (Brief Slide 16)
+        $reg = $this->postJson('/api/register', [
+            'name' => 'External Shipper',
+            'email' => 'shipper@external.co.id',
+            'password' => 'password123',
+            'role' => 'ADMIN',
+        ]);
+        $reg->assertStatus(201)
+            ->assertJsonPath('user.role', 'CUSTOMER');
     }
 
     /**

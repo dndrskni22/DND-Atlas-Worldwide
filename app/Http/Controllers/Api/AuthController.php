@@ -19,17 +19,17 @@ class AuthController
             'email' => ['required', 'email', 'max:160', 'unique:users,email'],
             'password' => ['required', 'string', 'min:6'],
             'company_name' => ['nullable', 'string', 'max:160'],
-            'role' => ['nullable', 'in:ADMIN,OPERATOR,CUSTOMER'],
         ]);
 
-        $user = User::create([
+        $user = new User([
             'name' => $validated['name'],
             'email' => strtolower($validated['email']),
             'password' => Hash::make($validated['password']),
-            'role' => $validated['role'] ?? 'CUSTOMER',
             'company_name' => $validated['company_name'] ?? 'External Logistics Partner',
             'avatar_initials' => strtoupper(substr($validated['name'], 0, 2)),
         ]);
+        $user->role = 'CUSTOMER';
+        $user->save();
 
         $token = $user->createToken('cargotrace-sanctum-token')->plainTextToken;
 

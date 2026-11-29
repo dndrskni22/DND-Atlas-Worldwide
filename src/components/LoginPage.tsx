@@ -17,7 +17,7 @@ import loginHeroTerminal from '../assets/images/login_hero_terminal_179405788552
 
 interface LoginPageProps {
   users: User[];
-  onLoginSuccess: (user: User) => void;
+  onLoginSuccess: (user: User, token?: string) => void;
   lang?: Language;
   onChangeLang?: (lang: Language) => void;
 }
@@ -50,7 +50,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       ? 'Kargo Darat'
       : 'Road Freight';
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
 
@@ -82,17 +82,62 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       return;
     }
 
+    try {
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: normalizedEmail, password }),
+      });
+      if (res.status === 401) {
+        setErrorMessage(
+          isId
+            ? 'Email atau kata sandi tidak valid (sandi demo: password123).'
+            : 'Invalid email or password (demo password: password123).'
+        );
+        return;
+      }
+      if (res.ok) {
+        const data = (await res.json()) as { token?: string; access_token?: string; user?: User };
+        onLoginSuccess(data.user || matchedUser, data.token || data.access_token);
+        return;
+      }
+    } catch {
+      // Fallback if running without backend API listener
+    }
+
+    if (password !== 'password123') {
+      setErrorMessage(
+        isId
+          ? 'Email atau kata sandi tidak valid (sandi demo: password123).'
+          : 'Invalid email or password (demo password: password123).'
+      );
+      return;
+    }
+
     onLoginSuccess(matchedUser);
   };
 
-  const handleInstantLogin = (targetEmail: string) => {
+  const handleInstantLogin = async (targetEmail: string) => {
     setEmail(targetEmail);
     setPassword('password123');
     setErrorMessage(null);
     const matched = users.find((u) => u.email.toLowerCase() === targetEmail.toLowerCase());
-    if (matched) {
-      onLoginSuccess(matched);
+    if (!matched) return;
+    try {
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: targetEmail, password: 'password123' }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { token?: string; access_token?: string; user?: User };
+        onLoginSuccess(data.user || matched, data.token || data.access_token);
+        return;
+      }
+    } catch {
+      // Fallback to matched user in memory
     }
+    onLoginSuccess(matched);
   };
 
   return (

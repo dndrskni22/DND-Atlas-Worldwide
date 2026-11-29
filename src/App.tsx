@@ -163,34 +163,14 @@ export const App: React.FC = () => {
   };
 
   const [users] = useState<User[]>(SEED_USERS);
-  const [currentUser, setCurrentUser] = useState<User>(() => {
-    try {
-      const savedEmail = localStorage.getItem('cargotrace_auth_email');
-      if (savedEmail) {
-        const found = SEED_USERS.find(
-          (u) => u.email.toLowerCase() === savedEmail.toLowerCase()
-        );
-        if (found) return found;
-      }
-    } catch {
-      // Ignore storage access errors
-    }
-    return SEED_USERS[1]; // Budiono Siregar (OPERATOR)
-  });
+  const [currentUser, setCurrentUser] = useState<User>(SEED_USERS[1]); // Budiono Siregar (OPERATOR)
+  const [_authToken, setAuthToken] = useState<string | null>(null);
 
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       if (params.get('autostart') === '1') return true;
       if (params.get('login') === '1') return false;
-      try {
-        const savedEmail = localStorage.getItem('cargotrace_auth_email');
-        if (savedEmail && SEED_USERS.some((u) => u.email.toLowerCase() === savedEmail.toLowerCase())) {
-          return true;
-        }
-      } catch {
-        // Ignore storage errors
-      }
     }
     return false;
   });
@@ -1022,11 +1002,7 @@ export const App: React.FC = () => {
   );
 
   const handleSignOut = () => {
-    try {
-      localStorage.removeItem('cargotrace_auth_email');
-    } catch {
-      // Ignore storage errors
-    }
+    setAuthToken(null);
     setSelectedShipment(null);
     setIsNewShipmentOpen(false);
     setIsAuthenticated(false);
@@ -1038,8 +1014,9 @@ export const App: React.FC = () => {
         users={users}
         lang={lang}
         onChangeLang={handleChangeLang}
-        onLoginSuccess={(user) => {
+        onLoginSuccess={(user, token) => {
           setCurrentUser(user);
+          setAuthToken(token || null);
           setIsAuthenticated(true);
           setCurrentPage(1);
           if (
@@ -1049,11 +1026,6 @@ export const App: React.FC = () => {
               activeSection === 'locations')
           ) {
             setActiveSection('overview');
-          }
-          try {
-            localStorage.setItem('cargotrace_auth_email', user.email);
-          } catch {
-            // Ignore storage errors
           }
           showToast(
             isId
