@@ -5,6 +5,14 @@
 
 ---
 
+## Screenshots
+
+![Login page](docs/screenshots/login.png)
+
+![Dashboard after login](docs/screenshots/dashboard.png)
+
+---
+
 ## 1. Problem Statement & Project Scope (Brief Slides 3–10)
 
 Global logistics teams and B2B cargo owners frequently suffer from fragmented tracking across ocean vessels, air cargo flights, and overland trucking fleets. **DND Atlas Worldwide (CargoTrace)** solves this by providing a unified, single-source-of-truth operational workspace where:
