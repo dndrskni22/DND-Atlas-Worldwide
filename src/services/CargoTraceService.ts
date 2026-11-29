@@ -257,6 +257,7 @@ export class ShipmentService {
     mode: TransportMode;
     carrier: Carrier | undefined;
     origin: Location | undefined;
+    midpoint?: Location | null;
     destination: Location | undefined;
     cargo_type: string;
     total_weight_kg: number;
@@ -294,6 +295,14 @@ export class ShipmentService {
     if (input.origin && input.destination) {
       if (input.origin.id === input.destination.id) {
         errors.destination_location_id = ['Origin and destination locations must be different.'];
+      }
+      if (
+        input.midpoint &&
+        (input.midpoint.id === input.origin.id || input.midpoint.id === input.destination.id)
+      ) {
+        errors.midpoint_location_id = [
+          'Midpoint / transit location must be different from origin and destination.',
+        ];
       }
 
       if (input.mode === TransportMode.SEA) {

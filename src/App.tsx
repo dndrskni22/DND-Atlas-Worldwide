@@ -634,6 +634,7 @@ export const App: React.FC = () => {
     customer_id: number;
     carrier_id: number;
     origin_location_id: number;
+    midpoint_location_id?: number | null;
     destination_location_id: number;
     vehicle_ref: string;
     cargo_type: string;
@@ -654,6 +655,9 @@ export const App: React.FC = () => {
 
     const carrier = carriers.find((c) => c.id === payload.carrier_id);
     const origin = locations.find((l) => l.id === payload.origin_location_id);
+    const midpoint = payload.midpoint_location_id
+      ? locations.find((l) => l.id === payload.midpoint_location_id)
+      : undefined;
     const destination = locations.find((l) => l.id === payload.destination_location_id);
     const customer = users.find((u) => u.id === payload.customer_id);
 
@@ -661,6 +665,7 @@ export const App: React.FC = () => {
       mode: payload.mode,
       carrier,
       origin,
+      midpoint,
       destination,
       cargo_type: payload.cargo_type,
       total_weight_kg: payload.total_weight_kg,
@@ -678,7 +683,9 @@ export const App: React.FC = () => {
     const nowIso = new Date().toISOString();
     const resolvedRouteCode =
       payload.route_code?.trim() ||
-      `RT-0${origin?.id || 1}${destination?.id || 2}-${origin?.code || 'ORIG'}-${destination?.code || 'DEST'}`;
+      (midpoint
+        ? `RT-0${origin?.id || 1}${midpoint.id}${destination?.id || 2}-${origin?.code || 'ORIG'}-${midpoint.code}-${destination?.code || 'DEST'}`
+        : `RT-0${origin?.id || 1}${destination?.id || 2}-${origin?.code || 'ORIG'}-${destination?.code || 'DEST'}`);
 
     const newShipment: Shipment = {
       id: nextId,
@@ -690,6 +697,7 @@ export const App: React.FC = () => {
       mode: payload.mode,
       vehicle_ref: payload.vehicle_ref,
       origin_location_id: payload.origin_location_id,
+      midpoint_location_id: midpoint ? midpoint.id : null,
       destination_location_id: payload.destination_location_id,
       cargo_type: payload.cargo_type,
       total_weight_kg: payload.total_weight_kg,
@@ -717,7 +725,9 @@ export const App: React.FC = () => {
         location_name: `${origin.name} (${origin.city})`,
         latitude: origin.latitude,
         longitude: origin.longitude,
-        description: `Shipment ${shipmentNumber} registered (${payload.mode}) via ${carrier?.name}.`,
+        description: midpoint
+          ? `Shipment ${shipmentNumber} registered (${payload.mode}) via ${carrier?.name} with transit midpoint at ${midpoint.name} (${midpoint.code}).`
+          : `Shipment ${shipmentNumber} registered (${payload.mode}) via ${carrier?.name}.`,
         is_exception: false,
         created_by_user_id: currentUser.id,
         created_by_name: currentUser.name,
@@ -735,9 +745,16 @@ export const App: React.FC = () => {
         action: 'SHIPMENT_CREATED',
         entity_type: 'Shipment',
         entity_id: shipmentNumber,
-        summary: `Created ${payload.mode} shipment ${shipmentNumber} (${origin?.code} → ${destination?.code}).`,
+        summary: midpoint
+          ? `Created ${payload.mode} shipment ${shipmentNumber} (${origin?.code} → ${midpoint.code} → ${destination?.code}).`
+          : `Created ${payload.mode} shipment ${shipmentNumber} (${origin?.code} → ${destination?.code}).`,
         old_values: null,
-        new_values: { mode: payload.mode, status: 'CREATED', carrier: carrier?.code },
+        new_values: {
+          mode: payload.mode,
+          status: 'CREATED',
+          carrier: carrier?.code,
+          midpoint: midpoint?.code || null,
+        },
         created_at: nowIso,
       },
       ...prev,
@@ -2317,6 +2334,9 @@ export const App: React.FC = () => {
                     settings
                   );
                   const orig = locations.find((l) => l.id === sh.origin_location_id);
+                  const mid = sh.midpoint_location_id
+                    ? locations.find((l) => l.id === sh.midpoint_location_id)
+                    : undefined;
                   const dest = locations.find((l) => l.id === sh.destination_location_id);
                   const car = carriers.find((c) => c.id === sh.carrier_id);
                   const stages = [
@@ -2350,7 +2370,8 @@ export const App: React.FC = () => {
                         <ModeIconChip mode={sh.mode} size="sm" lang={lang} />
                         <div className="min-w-0">
                           <div className="text-[13px] font-bold text-[#072D59] truncate">
-                            {orig?.city} ({orig?.code}) → {dest?.city} ({dest?.code})
+                            {orig?.city} ({orig?.code}){' '}
+                            {mid ? `→ ${mid.city} (${mid.code}) ` : ''}→ {dest?.city} ({dest?.code})
                           </div>
                           <div className="text-[11.5px] text-[#475569] truncate">
                             {car?.name} · {sh.vehicle_ref}
@@ -2619,6 +2640,9 @@ export const App: React.FC = () => {
                     <tbody className="divide-y divide-[#E3E9F3]">
                       {paginatedShipments.map((sh) => {
                         const orig = locations.find((l) => l.id === sh.origin_location_id);
+                        const mid = sh.midpoint_location_id
+                          ? locations.find((l) => l.id === sh.midpoint_location_id)
+                          : undefined;
                         const dest = locations.find((l) => l.id === sh.destination_location_id);
                         const car = carriers.find((c) => c.id === sh.carrier_id);
                         const eta = EtaService.evaluate(
@@ -2655,12 +2679,14 @@ export const App: React.FC = () => {
                             </td>
 
                             {/* 2. Origin -> Destination + Weight */}
-                            <td className="py-2.5 px-2.5 align-middle max-w-[185px]">
+                            <td className="py-2.5 px-2.5 align-middle max-w-[195px]">
                               <div
                                 className="font-semibold text-[#0F172A] text-[12px] truncate"
-                                title={`${orig?.city} (${orig?.code}) → ${dest?.city} (${dest?.code})`}
+                                title={`${orig?.city} (${orig?.code}) ${mid ? `→ ${mid.city} (${mid.code}) ` : ''}→ ${dest?.city} (${dest?.code})`}
                               >
-                                {orig?.city} ({orig?.code}) → {dest?.city} ({dest?.code})
+                                {orig?.city} ({orig?.code}){' '}
+                                {mid ? `→ ${mid.city} (${mid.code}) ` : ''}→ {dest?.city} (
+                                {dest?.code})
                               </div>
                               <div className="text-[10.5px] text-[#64748B] font-mono-tabular truncate">
                                 {sh.route_code} · {sh.total_weight_kg.toLocaleString()} kg · {sh.total_volume_cbm} CBM

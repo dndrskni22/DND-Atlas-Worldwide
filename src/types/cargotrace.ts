@@ -160,6 +160,7 @@ export interface Shipment {
   mode: TransportMode;
   vehicle_ref: string; // Vessel + voyage, Flight number, or Truck plate + class
   origin_location_id: number;
+  midpoint_location_id?: number | null;
   destination_location_id: number;
   cargo_type: string;
   total_weight_kg: number;

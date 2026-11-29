@@ -186,7 +186,8 @@ function smoothWaypointChain(waypoints: [number, number][], stepsPerSegment = 10
 function buildModeCurvedTrajectory(
   sh: Shipment,
   origin: Location,
-  dest: Location
+  dest: Location,
+  midpoint?: Location | null
 ): {
   latLngCoords: [number, number][];
   lngLatCoords: [number, number][];
@@ -202,7 +203,20 @@ function buildModeCurvedTrajectory(
   const laneSpread = ((sh.id % 3) - 1) * 0.55;
   let latLngCoords: [number, number][] = [];
 
-  if (sh.mode === TransportMode.SEA) {
+  if (midpoint) {
+    const midPt: [number, number] = [midpoint.latitude, midpoint.longitude];
+    const leg1Mid: [number, number] = [
+      (start[0] + midPt[0]) / 2 + laneSpread * 0.25,
+      (start[1] + midPt[1]) / 2,
+    ];
+    const leg2Mid: [number, number] = [
+      (midPt[0] + end[0]) / 2 + laneSpread * 0.25,
+      (midPt[1] + end[1]) / 2,
+    ];
+    const seg1 = sampleQuadraticBezier(start, leg1Mid, midPt, 16);
+    const seg2 = sampleQuadraticBezier(midPt, leg2Mid, end, 16);
+    latLngCoords = [...seg1, ...seg2.slice(1)];
+  } else if (sh.mode === TransportMode.SEA) {
     const isAsiaToEurope = start[1] > 90 && end[1] < 20;
     const isEuropeToAsia = start[1] < 20 && end[1] > 90;
 
@@ -424,7 +438,7 @@ export const CargoTraceLeafletMap: React.FC<CargoTraceLeafletMapProps> = ({
       const key =
         selectedShipmentId === sh.id
           ? `selected-${sh.id}`
-          : `${sh.origin_location_id}-${sh.destination_location_id}-${sh.mode}`;
+          : `${sh.origin_location_id}-${sh.midpoint_location_id || 0}-${sh.destination_location_id}-${sh.mode}`;
       const list = corridorGroups.get(key) || [];
       list.push(sh);
       corridorGroups.set(key, list);
@@ -438,6 +452,9 @@ export const CargoTraceLeafletMap: React.FC<CargoTraceLeafletMapProps> = ({
         groupShipments[0];
 
       const origin = locMap.get(representative.origin_location_id);
+      const midpoint = representative.midpoint_location_id
+        ? locMap.get(representative.midpoint_location_id)
+        : undefined;
       const dest = locMap.get(representative.destination_location_id);
       if (!origin || !dest) return;
 
@@ -459,7 +476,8 @@ export const CargoTraceLeafletMap: React.FC<CargoTraceLeafletMapProps> = ({
       const { lngLatCoords, vehicleLngLat } = buildModeCurvedTrajectory(
         representative,
         origin,
-        dest
+        dest,
+        midpoint
       );
 
       const polyColor = isDelayed
@@ -481,14 +499,29 @@ export const CargoTraceLeafletMap: React.FC<CargoTraceLeafletMapProps> = ({
         shEvents.length > 0 ? shEvents[shEvents.length - 1] : null;
       const currentLocationLabel = latestEvent
         ? latestEvent.location_name
+        : midpoint
+        ? `${origin.city} → ${midpoint.city} → ${dest.city}`
         : `${origin.city} → ${dest.city} Corridor`;
 
-      const distKm = calculateHaversineKm(
-        origin.latitude,
-        origin.longitude,
-        dest.latitude,
-        dest.longitude
-      );
+      const distKm = midpoint
+        ? calculateHaversineKm(
+            origin.latitude,
+            origin.longitude,
+            midpoint.latitude,
+            midpoint.longitude
+          ) +
+          calculateHaversineKm(
+            midpoint.latitude,
+            midpoint.longitude,
+            dest.latitude,
+            dest.longitude
+          )
+        : calculateHaversineKm(
+            origin.latitude,
+            origin.longitude,
+            dest.latitude,
+            dest.longitude
+          );
 
       nextRoutes.push({
         key,

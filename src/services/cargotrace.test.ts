@@ -617,3 +617,77 @@ test('Worldwide Multimodal Network & Corridor Engine: verifies global hubs acros
   assert.ok(kpis.GROUP_C.total_shipments >= 8);
   assert.ok(kpis.GROUP_C.avg_exception_resolution_hours > 0);
 });
+
+test('ShipmentService: validates optional midpoint between origin and destination', () => {
+  const seaCarrier: Carrier = {
+    id: 1,
+    code: 'MAEU',
+    name: 'Maersk Line',
+    mode: TransportMode.SEA,
+    contact_email: 'ops@maersk.example',
+    fleet_summary: '12 Ultra-Large Container Vessels',
+    active: true,
+  };
+  const originSeaport: Location = {
+    id: 1,
+    code: 'IDTPP',
+    name: 'Tanjung Priok',
+    city: 'Jakarta',
+    country: 'Indonesia',
+    type: LocationType.SEAPORT,
+    latitude: -6.104,
+    longitude: 106.88,
+  };
+  const midpointSeaport: Location = {
+    id: 3,
+    code: 'SGSIN',
+    name: 'Port of Singapore',
+    city: 'Singapore',
+    country: 'Singapore',
+    type: LocationType.SEAPORT,
+    latitude: 1.264,
+    longitude: 103.84,
+  };
+  const destSeaport: Location = {
+    id: 5,
+    code: 'NLRTM',
+    name: 'Port of Rotterdam',
+    city: 'Rotterdam',
+    country: 'Netherlands',
+    type: LocationType.SEAPORT,
+    latitude: 51.949,
+    longitude: 4.145,
+  };
+
+  // Valid WITH optional midpoint
+  const validWithMidpoint = ShipmentService.validateShipmentPayload({
+    mode: TransportMode.SEA,
+    carrier: seaCarrier,
+    origin: originSeaport,
+    midpoint: midpointSeaport,
+    destination: destSeaport,
+    cargo_type: 'Industrial Switchgear',
+    total_weight_kg: 12000,
+    total_volume_cbm: 40,
+    expected_departure: '2026-11-06T08:00:00Z',
+    expected_arrival: '2026-11-24T16:00:00Z',
+  });
+  assert.equal(validWithMidpoint.valid, true);
+
+  // Invalid when midpoint is identical to origin
+  const invalidSameMidpoint = ShipmentService.validateShipmentPayload({
+    mode: TransportMode.SEA,
+    carrier: seaCarrier,
+    origin: originSeaport,
+    midpoint: originSeaport,
+    destination: destSeaport,
+    cargo_type: 'Industrial Switchgear',
+    total_weight_kg: 12000,
+    total_volume_cbm: 40,
+    expected_departure: '2026-11-06T08:00:00Z',
+    expected_arrival: '2026-11-24T16:00:00Z',
+  });
+  assert.equal(invalidSameMidpoint.valid, false);
+  assert.ok(invalidSameMidpoint.errors.midpoint_location_id);
+});
+

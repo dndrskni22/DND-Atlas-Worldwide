@@ -179,6 +179,9 @@ export const ShipmentDetailModal: React.FC<ShipmentDetailModalProps> = ({
   }
 
   const origin = locations.find((l) => l.id === shipment.origin_location_id);
+  const midpoint = shipment.midpoint_location_id
+    ? locations.find((l) => l.id === shipment.midpoint_location_id)
+    : undefined;
   const destination = locations.find((l) => l.id === shipment.destination_location_id);
   const carrier = carriers.find((c) => c.id === shipment.carrier_id);
 
@@ -317,7 +320,9 @@ export const ShipmentDetailModal: React.FC<ShipmentDetailModalProps> = ({
                 </span>
                 <span aria-hidden="true">·</span>
                 <span>
-                  {origin?.city} ({origin?.code}) → {destination?.city} ({destination?.code})
+                  {origin?.city} ({origin?.code}){' '}
+                  {midpoint ? `→ ${midpoint.city} (${midpoint.code}) ` : ''}→{' '}
+                  {destination?.city} ({destination?.code})
                 </span>
               </div>
             </div>
@@ -503,6 +508,17 @@ export const ShipmentDetailModal: React.FC<ShipmentDetailModalProps> = ({
                     ({origin ? translateLocationType(origin.type, lang) : ''})
                   </span>
                 </dd>
+
+                {midpoint && (
+                  <>
+                    <dt className="text-[#475569]">
+                      {isId ? 'Titik Tengah / Transit' : 'Midpoint / Transit'}
+                    </dt>
+                    <dd className="text-[#2563EB] font-semibold">
+                      {midpoint.name} ({midpoint.code} · {midpoint.city})
+                    </dd>
+                  </>
+                )}
 
                 <dt className="text-[#475569]">{isId ? 'Hub Tujuan' : 'Destination Hub'}</dt>
                 <dd className="text-[#1E293B]">

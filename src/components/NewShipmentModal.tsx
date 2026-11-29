@@ -34,6 +34,7 @@ interface NewShipmentModalProps {
     customer_id: number;
     carrier_id: number;
     origin_location_id: number;
+    midpoint_location_id?: number | null;
     destination_location_id: number;
     vehicle_ref: string;
     cargo_type: string;
@@ -58,6 +59,8 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
   const [customerId, setCustomerId] = useState<number>(customers[0]?.id || 4);
   const [carrierId, setCarrierId] = useState<number>(1);
   const [originId, setOriginId] = useState<number>(1); // IDTPP Seaport
+  const [hasMidpoint, setHasMidpoint] = useState<boolean>(false);
+  const [midpointId, setMidpointId] = useState<number>(3); // SGSIN Singapore Transit
   const [destinationId, setDestinationId] = useState<number>(5); // NLRTM Seaport
   const [customRouteCode, setCustomRouteCode] = useState<string>('');
   const [vehicleRef, setVehicleRef] = useState('MV Java Horizon · Voy 512W');
@@ -70,7 +73,9 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
 
   // Inline New Dermaga / Hub Builder State
-  const [showInlineHubForm, setShowInlineHubForm] = useState<false | 'origin' | 'destination'>(false);
+  const [showInlineHubForm, setShowInlineHubForm] = useState<
+    false | 'origin' | 'midpoint' | 'destination'
+  >(false);
   const [hubCode, setHubCode] = useState('');
   const [hubName, setHubName] = useState('');
   const [hubCity, setHubCity] = useState('');
@@ -83,8 +88,12 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
   const isId = lang === 'id';
 
   const originObj = locations.find((l) => l.id === Number(originId));
+  const midObj = hasMidpoint ? locations.find((l) => l.id === Number(midpointId)) : undefined;
   const destObj = locations.find((l) => l.id === Number(destinationId));
-  const suggestedRouteCode = `RT-0${originObj?.id || 1}${destObj?.id || 2}-${originObj?.code || 'ORIG'}-${destObj?.code || 'DEST'}`;
+  const suggestedRouteCode =
+    hasMidpoint && midObj
+      ? `RT-0${originObj?.id || 1}${midObj.id}${destObj?.id || 2}-${originObj?.code || 'ORIG'}-${midObj.code}-${destObj?.code || 'DEST'}`
+      : `RT-0${originObj?.id || 1}${destObj?.id || 2}-${originObj?.code || 'ORIG'}-${destObj?.code || 'DEST'}`;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -112,24 +121,60 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
     if (newMode === TransportMode.SEA) {
       setCarrierId(1);
       setOriginId(1);
+      setMidpointId(3); // SGSIN Singapore
       setDestinationId(5);
       setVehicleRef('MV Java Horizon · Voy 512W');
     } else if (newMode === TransportMode.AIR) {
       setCarrierId(3);
       setOriginId(7); // CGK
+      setMidpointId(28); // DXB Dubai
       setDestinationId(9); // AMS
       setVehicleRef('Flight ST-850 · Boeing 777F');
     } else {
       setCarrierId(5);
       setOriginId(11); // IDCKG Depot
+      setMidpointId(12); // IDBDG Bandung
       setDestinationId(13); // IDSLO Depot
       setVehicleRef('B 9501 UXT · Mercedes Actros HGV Class 1');
     }
   };
 
-  const handleOpenInlineHub = (target: 'origin' | 'destination') => {
+  const computeGeographicMidpoint = () => {
+    const o = locations.find((l) => l.id === Number(originId));
+    const d = locations.find((l) => l.id === Number(destinationId));
+    if (o && d) {
+      return {
+        lat: Number(((o.latitude + d.latitude) / 2).toFixed(4)),
+        lng: Number(((o.longitude + d.longitude) / 2).toFixed(4)),
+      };
+    }
+    return { lat: -6.9482, lng: 110.4239 };
+  };
+
+  const handleOpenInlineHub = (target: 'origin' | 'midpoint' | 'destination') => {
     setShowInlineHubForm(target);
     setHubType(expectedHubTypeForMode(mode));
+    if (target === 'midpoint') {
+      setHasMidpoint(true);
+      const geoMid = computeGeographicMidpoint();
+      const oCode = originObj?.code || 'ORIG';
+      const dCode = destObj?.code || 'DEST';
+      setHubCode(`MID-${oCode.slice(0, 2)}${dCode.slice(0, 2)}`.toUpperCase());
+      setHubName(
+        isId
+          ? `Titik Transit ${originObj?.city || 'Asal'} - ${destObj?.city || 'Tujuan'}`
+          : `Midpoint Transit ${originObj?.city || 'Origin'} - ${destObj?.city || 'Dest'}`
+      );
+      setHubCity(
+        isId
+          ? `Transit ${originObj?.city || ''} / ${destObj?.city || ''}`.trim()
+          : `Transit Hub`
+      );
+      setHubCountry(originObj?.country || 'International Waters / Transit');
+      setHubLat(geoMid.lat);
+      setHubLng(geoMid.lng);
+      return;
+    }
     if (mode === TransportMode.SEA) {
       setHubCode('IDSRG');
       setHubName('Dermaga Tanjung Emas');
@@ -167,6 +212,9 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
     });
     if (showInlineHubForm === 'origin') {
       setOriginId(created.id);
+    } else if (showInlineHubForm === 'midpoint') {
+      setHasMidpoint(true);
+      setMidpointId(created.id);
     } else if (showInlineHubForm === 'destination') {
       setDestinationId(created.id);
     }
@@ -187,6 +235,7 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
       customer_id: Number(customerId),
       carrier_id: Number(carrierId),
       origin_location_id: Number(originId),
+      midpoint_location_id: hasMidpoint ? Number(midpointId) : null,
       destination_location_id: Number(destinationId),
       vehicle_ref: vehicleRef,
       cargo_type: cargoType,
@@ -222,8 +271,8 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
             </h2>
             <p className="text-[12px] sm:text-[12.5px] text-[#475569]">
               {isId
-                ? 'Daftarkan rute & pengiriman baru, atau klik "+ Dermaga/Hub Baru" untuk menambah pelabuhan, bandara, atau depo baru.'
-                : 'Register a new route & waybill, or click "+ New Pier/Hub" to add a custom seaport, airport, or depot inline.'}
+                ? 'Daftarkan rute & pengiriman baru, tambahkan titik tengah/transit (opsional), atau buat dermaga/hub baru.'
+                : 'Register a new route & waybill, add an optional midpoint/transit stop, or create a custom hub inline.'}
             </p>
           </div>
           <button
@@ -300,26 +349,51 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
           {/* Inline New Dermaga / Bandara / Depo Creator */}
           {showInlineHubForm && onCreateLocation && (
             <div className="p-3.5 rounded-xl bg-[#F0F7FF] border border-[#93C5FD] space-y-3">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Building2 className="w-4 h-4 text-[#072D59]" />
                   <span className="font-bold text-[#072D59] text-[12.5px]">
                     {isId
-                      ? `Tambah Dermaga / Bandara / Depo Baru (${
-                          showInlineHubForm === 'origin' ? 'Untuk Lokasi Asal' : 'Untuk Lokasi Tujuan'
+                      ? `Tambah Dermaga / Hub Baru (${
+                          showInlineHubForm === 'origin'
+                            ? 'Untuk Lokasi Asal'
+                            : showInlineHubForm === 'midpoint'
+                            ? 'Untuk Titik Tengah / Transit'
+                            : 'Untuk Lokasi Tujuan'
                         })`
-                      : `Add New Pier / Airport / Depot (${
-                          showInlineHubForm === 'origin' ? 'For Origin' : 'For Destination'
+                      : `Add New Pier / Hub (${
+                          showInlineHubForm === 'origin'
+                            ? 'For Origin'
+                            : showInlineHubForm === 'midpoint'
+                            ? 'For Midpoint / Transit'
+                            : 'For Destination'
                         })`}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setShowInlineHubForm(false)}
-                  className="text-[11px] font-semibold text-[#475569] hover:text-[#072D59]"
-                >
-                  {isId ? 'Tutup' : 'Close'}
-                </button>
+                <div className="flex items-center gap-2">
+                  {showInlineHubForm === 'midpoint' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const geoMid = computeGeographicMidpoint();
+                        setHubLat(geoMid.lat);
+                        setHubLng(geoMid.lng);
+                      }}
+                      className="text-[11px] font-semibold px-2 py-1 rounded bg-[#DBEAFE] text-[#1D4ED8] hover:bg-[#BFDBFE] cursor-pointer"
+                    >
+                      {isId
+                        ? 'Hitung Titik Tengah Origin ↔ Destination'
+                        : 'Auto Midpoint Coordinates'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowInlineHubForm(false)}
+                    className="text-[11px] font-semibold text-[#475569] hover:text-[#072D59]"
+                  >
+                    {isId ? 'Tutup' : 'Close'}
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -337,7 +411,7 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-[#072D59] mb-1">
-                    {isId ? 'Nama Dermaga / Terminal / Hub' : 'Facility / Pier Name'}
+                    {isId ? 'Nama Dermaga / Titik Transit / Hub' : 'Facility / Midpoint Name'}
                   </label>
                   <input
                     type="text"
@@ -438,7 +512,7 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>
-                    {isId ? 'Simpan & Pakai Dermaga/Hub Ini' : 'Save & Select This Hub'}
+                    {isId ? 'Simpan & Pakai Lokasi Ini' : 'Save & Select This Location'}
                   </span>
                 </button>
               </div>
@@ -554,6 +628,91 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
                   </option>
                 ))}
               </select>
+            </div>
+
+            {/* OPTIONAL MIDPOINT / TITIK TENGAH BETWEEN ORIGIN AND DESTINATION */}
+            <div className="sm:col-span-2 p-3 rounded-xl bg-[#F8FAFC] border border-[#DCE4F0] space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                  <input
+                    id="new-shipment-toggle-midpoint"
+                    type="checkbox"
+                    checked={hasMidpoint}
+                    onChange={(e) => setHasMidpoint(e.target.checked)}
+                    className="w-4 h-4 rounded border-[#CBD5E1] text-[#072D59] focus:ring-[#072D59]"
+                  />
+                  <span className="text-[12px] font-bold text-[#072D59]">
+                    {isId
+                      ? 'Tambahkan Titik Tengah / Transit di Antara Origin & Destination'
+                      : 'Add Midpoint / Transit Stop Between Origin & Destination'}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-md bg-[#E2E8F0] text-[#475569] text-[10.5px] font-semibold">
+                    {isId ? 'Opsional' : 'Optional'}
+                  </span>
+                </label>
+
+                {hasMidpoint && onCreateLocation && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenInlineHub('midpoint')}
+                    className="text-[11px] font-bold text-[#2563EB] hover:underline cursor-pointer"
+                  >
+                    {isId
+                      ? '+ Buat Titik Tengah Baru (Koordinat Otomatis)'
+                      : '+ Create New Midpoint (Auto Coords)'}
+                  </button>
+                )}
+              </div>
+
+              {hasMidpoint ? (
+                <div className="space-y-2 pt-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-center">
+                    <div className="sm:col-span-2">
+                      <label
+                        htmlFor="new-shipment-midpoint"
+                        className="block text-[11px] font-semibold text-[#243350] mb-1"
+                      >
+                        {isId
+                          ? 'Pilih Dermaga / Hub Titik Tengah (Transit)'
+                          : 'Select Midpoint / Transit Hub'}
+                      </label>
+                      <select
+                        id="new-shipment-midpoint"
+                        value={midpointId}
+                        onChange={(e) => setMidpointId(Number(e.target.value))}
+                        className="w-full bg-white border border-[#CBD5E1] rounded-lg px-3 py-2 text-[12.5px]"
+                      >
+                        {locations.map((l) => (
+                          <option key={l.id} value={l.id}>
+                            [{l.type}] {l.name} ({l.code} · {l.city})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="bg-white border border-[#E2E8F0] rounded-lg p-2.5 text-[11px]">
+                      <div className="text-[#64748B] font-medium">
+                        {isId ? 'Alur Rute 3-Titik:' : '3-Point Route Flow:'}
+                      </div>
+                      <div className="font-bold text-[#072D59] font-mono-tabular mt-0.5 truncate">
+                        {originObj?.code || 'ORIG'} →{' '}
+                        <span className="text-[#2563EB]">{midObj?.code || 'MID'}</span> →{' '}
+                        {destObj?.code || 'DEST'}
+                      </div>
+                      <div className="text-[10px] text-[#475569] truncate">
+                        {originObj?.city} → {midObj?.city} → {destObj?.city}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="text-[11.5px] text-[#64748B] flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    {isId
+                      ? `Rute langsung: ${originObj?.city || 'Origin'} (${originObj?.code || ''}) → ${destObj?.city || 'Destination'} (${destObj?.code || ''}) tanpa titik transit tengah.`
+                      : `Direct corridor: ${originObj?.city || 'Origin'} (${originObj?.code || ''}) → ${destObj?.city || 'Destination'} (${destObj?.code || ''}) without intermediate stop.`}
+                  </span>
+                </div>
+              )}
             </div>
 
             <div>
