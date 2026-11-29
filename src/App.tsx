@@ -39,6 +39,7 @@ import {
   AuthPolicyService,
   EtaService,
   GROUP_SCENARIO_PRESETS,
+  MODE_EVENT_VOCABULARY,
   ShipmentService,
   TrackingService,
   calculateHaversineKm,
@@ -63,6 +64,7 @@ import {
   getSavedLanguage,
   saveLanguage,
   translateAuditAction,
+  translateEventType,
   translateExceptionType,
   translateLocationType,
   translateMode,
@@ -150,7 +152,7 @@ const SECTION_LABELS_ID: Record<ActiveSection, string> = {
   notifications: 'Notifikasi Sistem',
   history: 'Riwayat & Log Audit',
   carriers: 'Maskapai & Armada',
-  locations: 'Lokasi & Pelabuhan/Bandara',
+  locations: 'Dermaga, Pelabuhan, Bandara & Hub',
   settings: 'Pengaturan SLA',
   code_ownership: 'Panduan Arsitektur & Tanya Jawab',
 };
@@ -232,6 +234,23 @@ export const App: React.FC = () => {
   const [newCarrierName, setNewCarrierName] = useState('');
   const [newCarrierMode, setNewCarrierMode] = useState<TransportMode>(TransportMode.SEA);
   const [newCarrierFleet, setNewCarrierFleet] = useState('');
+
+  // Quick Checkpoint / Titik Pantau Creator State (on Tracking page)
+  const [showQuickCheckpointForm, setShowQuickCheckpointForm] = useState(false);
+  const [cpShipmentId, setCpShipmentId] = useState<number>(101);
+  const [cpEventType, setCpEventType] = useState<ModeEventType>('LOCATION_UPDATE');
+  const [cpStatusAfter, setCpStatusAfter] = useState<string>('');
+  const [cpUseCustomLoc, setCpUseCustomLoc] = useState(false);
+  const [cpLocationId, setCpLocationId] = useState<number>(3); // SGSIN
+  const [cpCustomLocName, setCpCustomLocName] = useState('Dermaga Transit Tanjung Emas');
+  const [cpCustomLocCity, setCpCustomLocCity] = useState('Semarang');
+  const [cpLat, setCpLat] = useState<number>(-6.9482);
+  const [cpLng, setCpLng] = useState<number>(110.4239);
+  const [cpSaveAsHub, setCpSaveAsHub] = useState(true);
+  const [cpTimestamp, setCpTimestamp] = useState('2026-11-12T10:30');
+  const [cpDescription, setCpDescription] = useState(
+    'Kapal bersandar di dermaga transit untuk pemeriksaan manifes dan bongkar muat kontainer.'
+  );
 
   // Server Clock Display
   const [serverClock, setServerClock] = useState('05 Nov 2026, 11:36');
@@ -579,8 +598,39 @@ export const App: React.FC = () => {
   }, [filteredShipments, locations, carriers, settings]);
 
   // Handlers for Creating Shipment, Adding Event, Reporting/Resolving Exception
+  const handleCreateInlineLocation = (payload: {
+    code: string;
+    name: string;
+    city: string;
+    country: string;
+    type: LocationType;
+    latitude: number;
+    longitude: number;
+  }): Location => {
+    const nextLocId =
+      locations.length > 0 ? Math.max(...locations.map((l) => l.id)) + 1 : 1;
+    const created: Location = {
+      id: nextLocId,
+      code: payload.code.toUpperCase(),
+      name: payload.name,
+      city: payload.city || payload.name,
+      country: payload.country || 'Indonesia',
+      type: payload.type,
+      latitude: Number(payload.latitude),
+      longitude: Number(payload.longitude),
+    };
+    setLocations((prev) => [created, ...prev]);
+    showToast(
+      isId
+        ? `Dermaga/Hub baru ${created.name} (${created.code}) berhasil ditambahkan.`
+        : `Added new hub ${created.name} (${created.code}).`
+    );
+    return created;
+  };
+
   const handleCreateShipment = (payload: {
     mode: TransportMode;
+    route_code?: string;
     customer_id: number;
     carrier_id: number;
     origin_location_id: number;
@@ -626,11 +676,14 @@ export const App: React.FC = () => {
     const nextId = Math.max(...shipments.map((s) => s.id)) + 1;
     const shipmentNumber = `DND-2026-000${nextId}`;
     const nowIso = new Date().toISOString();
+    const resolvedRouteCode =
+      payload.route_code?.trim() ||
+      `RT-0${origin?.id || 1}${destination?.id || 2}-${origin?.code || 'ORIG'}-${destination?.code || 'DEST'}`;
 
     const newShipment: Shipment = {
       id: nextId,
       shipment_number: shipmentNumber,
-      route_code: `RT-0${origin?.id || 1}${destination?.id || 2}`,
+      route_code: resolvedRouteCode,
       customer_id: payload.customer_id,
       customer_name: customer?.company_name || 'PT Nusantara Retail',
       carrier_id: payload.carrier_id,
@@ -1023,7 +1076,7 @@ export const App: React.FC = () => {
           setIsAuthenticated(true);
           setCurrentPage(1);
           if (
-            user.role !== UserRole.ADMIN &&
+            user.role === UserRole.CUSTOMER &&
             (activeSection === 'history' ||
               activeSection === 'carriers' ||
               activeSection === 'locations')
@@ -1122,11 +1175,26 @@ export const App: React.FC = () => {
                     );
                   })}
 
-                {isAdmin && (
+                {canMutate && (
                   <div className="pt-3 mt-3 border-t border-[#DCE4F0] space-y-0.5">
                     <div className="px-3 pb-1 text-[11px] font-semibold text-[#475569]">
-                      {isId ? 'Administrasi' : 'Administration'}
+                      {isId ? 'Master Dermaga, Hub & Armada' : 'Hubs & Fleet Master'}
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveSection('locations');
+                        setMobileMenuOpen(false);
+                      }}
+                      className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13px] font-medium transition-colors ${
+                        activeSection === 'locations'
+                          ? 'bg-[#DBF2FC] text-[#072D59] font-semibold'
+                          : 'text-[#475569] hover:text-[#072D59] hover:bg-[#F4F7FB]'
+                      }`}
+                    >
+                      <Building2 className="w-4 h-4 shrink-0" />
+                      <span>{isId ? 'Dermaga, Bandara & Hub' : 'Piers, Airports & Hubs'}</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
@@ -1141,21 +1209,6 @@ export const App: React.FC = () => {
                     >
                       <Navigation className="w-4 h-4 shrink-0" />
                       <span>{isId ? 'Maskapai & Armada' : 'Carriers & Fleet'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveSection('locations');
-                        setMobileMenuOpen(false);
-                      }}
-                      className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13px] font-medium transition-colors ${
-                        activeSection === 'locations'
-                          ? 'bg-[#DBF2FC] text-[#072D59] font-semibold'
-                          : 'text-[#475569] hover:text-[#072D59] hover:bg-[#F4F7FB]'
-                      }`}
-                    >
-                      <Building2 className="w-4 h-4 shrink-0" />
-                      <span>{isId ? 'Lokasi & Pelabuhan' : 'Locations & Hubs'}</span>
                     </button>
                   </div>
                 )}
@@ -1317,26 +1370,14 @@ export const App: React.FC = () => {
                 );
               })}
 
-            {/* Admin Management Group */}
-            {isAdmin && (
+            {/* Master Dermaga, Hub & Armada (Admin & Operator) */}
+            {canMutate && (
               <div className="pt-3 mt-3 border-t border-[#DCE4F0] space-y-0.5">
                 {!sidebarCollapsed && (
                   <div className="px-3 pb-1 text-[11px] font-semibold text-[#475569]">
-                    {isId ? 'Administrasi' : 'Administration'}
+                    {isId ? 'Master Dermaga & Armada' : 'Hubs & Fleet Master'}
                   </div>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setActiveSection('carriers')}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors ${
-                    activeSection === 'carriers'
-                      ? 'bg-[#DBF2FC] text-[#072D59] font-semibold'
-                      : 'text-[#475569] hover:text-[#072D59] hover:bg-[#F4F7FB]'
-                  }`}
-                >
-                  <Navigation className="w-4 h-4 shrink-0" />
-                  {!sidebarCollapsed && <span>{isId ? 'Maskapai & Armada' : 'Carriers & Fleet'}</span>}
-                </button>
                 <button
                   type="button"
                   onClick={() => setActiveSection('locations')}
@@ -1347,7 +1388,23 @@ export const App: React.FC = () => {
                   }`}
                 >
                   <Building2 className="w-4 h-4 shrink-0" />
-                  {!sidebarCollapsed && <span>{isId ? 'Lokasi & Pelabuhan' : 'Locations & Hubs'}</span>}
+                  {!sidebarCollapsed && (
+                    <span className="truncate">{isId ? 'Dermaga, Bandara & Hub' : 'Piers, Airports & Hubs'}</span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveSection('carriers')}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors ${
+                    activeSection === 'carriers'
+                      ? 'bg-[#DBF2FC] text-[#072D59] font-semibold'
+                      : 'text-[#475569] hover:text-[#072D59] hover:bg-[#F4F7FB]'
+                  }`}
+                >
+                  <Navigation className="w-4 h-4 shrink-0" />
+                  {!sidebarCollapsed && (
+                    <span className="truncate">{isId ? 'Maskapai & Armada' : 'Carriers & Fleet'}</span>
+                  )}
                 </button>
               </div>
             )}
@@ -1755,16 +1812,397 @@ export const App: React.FC = () => {
           =================================================================== */}
           {activeSection === 'tracking' && (
             <div className="space-y-5">
-              <div>
-                <h1 className="text-[21px] font-bold text-[#072D59]">
-                  {isId ? 'Pelacakan Pengiriman & Pemeriksa Kronologi' : 'Shipment Tracking & Timeline Inspector'}
-                </h1>
-                <p className="text-[13px] text-[#6B7A93]">
-                  {isId
-                    ? 'Cari pengiriman berdasarkan nomor resi (contoh: DND-2026-000101) untuk memeriksa riwayat titik pantau, lokasi terkini, dan kalkulasi ETA'
-                    : 'Look up any shipment by reference number (e.g. DND-2026-000101) to inspect chronological events, current location, and deterministic ETA rules'}
-                </p>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h1 className="text-[21px] font-bold text-[#072D59]">
+                    {isId ? 'Pelacakan Pengiriman & Pemeriksa Kronologi' : 'Shipment Tracking & Timeline Inspector'}
+                  </h1>
+                  <p className="text-[13px] text-[#6B7A93]">
+                    {isId
+                      ? 'Cari pengiriman berdasarkan nomor resi atau tambahkan Checkpoint / Titik Pantau & Dermaga Transit baru secara langsung'
+                      : 'Look up any shipment by reference number or append a new Checkpoint / Transit Pier event directly'}
+                  </p>
+                </div>
+
+                {canMutate && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowQuickCheckpointForm((v) => !v)}
+                      className="px-3.5 py-2 rounded-lg bg-[#072D59] hover:bg-[#051F3E] text-white text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer shadow-2xs transition-colors"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>
+                        {isId
+                          ? showQuickCheckpointForm
+                            ? 'Tutup Form Checkpoint'
+                            : 'Tambah Checkpoint / Titik Pantau Baru'
+                          : showQuickCheckpointForm
+                          ? 'Hide Checkpoint Form'
+                          : 'Add New Checkpoint'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveSection('locations')}
+                      className="px-3 py-2 rounded-lg border border-[#CBD5E1] bg-white hover:bg-[#F8FAFC] text-[#072D59] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Building2 className="w-3.5 h-3.5" />
+                      <span>{isId ? 'Dermaga / Hub Baru' : 'New Pier / Hub'}</span>
+                    </button>
+                  </div>
+                )}
               </div>
+
+              {/* QUICK CHECKPOINT / TITIK PANTAU CREATOR CARD */}
+              {canMutate && showQuickCheckpointForm && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const targetSh = shipments.find((s) => s.id === Number(cpShipmentId));
+                    if (!targetSh) return;
+
+                    let resolvedLocId: number | null = Number(cpLocationId);
+                    let resolvedLocName = 'Checkpoint Transit';
+                    let resolvedLat = Number(cpLat);
+                    let resolvedLng = Number(cpLng);
+
+                    if (cpUseCustomLoc) {
+                      const cleanName = cpCustomLocName.trim() || 'Dermaga / Checkpoint Transit';
+                      const cleanCity = cpCustomLocCity.trim() || 'Transit Hub';
+                      resolvedLocName = `${cleanName} (${cleanCity})`;
+                      if (cpSaveAsHub) {
+                        const createdLoc = handleCreateInlineLocation({
+                          code: cleanCity.slice(0, 5).toUpperCase().replace(/[^A-Z0-9]/g, '') || 'CPHUB',
+                          name: cleanName,
+                          city: cleanCity,
+                          country: 'Global Corridor',
+                          type:
+                            targetSh.mode === TransportMode.SEA
+                              ? LocationType.SEAPORT
+                              : targetSh.mode === TransportMode.AIR
+                              ? LocationType.AIRPORT
+                              : LocationType.DEPOT,
+                          latitude: resolvedLat,
+                          longitude: resolvedLng,
+                        });
+                        resolvedLocId = createdLoc.id;
+                      } else {
+                        resolvedLocId = null;
+                      }
+                    } else {
+                      const existingLoc = locations.find((l) => l.id === Number(cpLocationId));
+                      if (existingLoc) {
+                        resolvedLocId = existingLoc.id;
+                        resolvedLocName = `${existingLoc.name} (${existingLoc.city})`;
+                        resolvedLat = existingLoc.latitude;
+                        resolvedLng = existingLoc.longitude;
+                      }
+                    }
+
+                    const isoTs = cpTimestamp.endsWith('Z') ? cpTimestamp : `${cpTimestamp}:00Z`;
+                    const res = handleAddTrackingEvent({
+                      shipment_id: targetSh.id,
+                      event_type: cpEventType,
+                      status_after: cpStatusAfter ? (cpStatusAfter as ShipmentStatus) : null,
+                      event_timestamp: isoTs,
+                      location_id: resolvedLocId,
+                      location_name: resolvedLocName,
+                      latitude: resolvedLat,
+                      longitude: resolvedLng,
+                      description:
+                        cpDescription.trim() ||
+                        `${translateEventType(cpEventType, lang)} di ${resolvedLocName}`,
+                    });
+
+                    if (!res.valid) {
+                      showToast(res.message);
+                      return;
+                    }
+
+                    showToast(
+                      isId
+                        ? `Checkpoint baru berhasil ditambahkan ke ${targetSh.shipment_number} di ${resolvedLocName}.`
+                        : `New checkpoint added to ${targetSh.shipment_number} at ${resolvedLocName}.`
+                    );
+                    setShowQuickCheckpointForm(false);
+                  }}
+                  className="bg-white border-2 border-[#072D59]/20 rounded-xl p-4 sm:p-5 space-y-4 shadow-sm text-[12.5px]"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#E2E8F0]">
+                    <div>
+                      <h2 className="text-[14.5px] font-bold text-[#072D59]">
+                        {isId
+                          ? 'Tambah Checkpoint / Titik Pantau Perjalanan Baru'
+                          : 'Add New Journey Checkpoint / Tracking Event'}
+                      </h2>
+                      <p className="text-[11.5px] text-[#475569]">
+                        {isId
+                          ? 'Catat posisi kapal, pesawat, atau truk di dermaga transit, bandara, atau pos pemeriksaan bea cukai.'
+                          : 'Record vessel, aircraft, or truck arrival at a transit pier, airport, or customs checkpoint.'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#072D59] mb-1">
+                        {isId ? '1. Pilih Nomor Resi / Rute' : '1. Select Shipment / Route'}
+                      </label>
+                      <select
+                        value={cpShipmentId}
+                        onChange={(e) => {
+                          const nextId = Number(e.target.value);
+                          setCpShipmentId(nextId);
+                          const sh = shipments.find((s) => s.id === nextId);
+                          if (sh) {
+                            const vocab = MODE_EVENT_VOCABULARY[sh.mode] || ['LOCATION_UPDATE'];
+                            setCpEventType(vocab[0]);
+                            setCpLocationId(sh.destination_location_id);
+                          }
+                        }}
+                        className="w-full bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg px-3 py-2 text-[12px] font-semibold text-[#072D59]"
+                      >
+                        {roleScopedShipments
+                          .filter((s) => s.status !== ShipmentStatus.DELIVERED)
+                          .map((sh) => {
+                            const o = locations.find((l) => l.id === sh.origin_location_id);
+                            const d = locations.find((l) => l.id === sh.destination_location_id);
+                            return (
+                              <option key={sh.id} value={sh.id}>
+                                {sh.shipment_number} [{sh.mode}] ({o?.code} → {d?.code})
+                              </option>
+                            );
+                          })}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#072D59] mb-1">
+                        {isId ? '2. Jenis Aktivitas Checkpoint' : '2. Checkpoint Activity Type'}
+                      </label>
+                      <select
+                        value={cpEventType}
+                        onChange={(e) => setCpEventType(e.target.value as ModeEventType)}
+                        className="w-full bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg px-3 py-2 text-[12px]"
+                      >
+                        {(
+                          MODE_EVENT_VOCABULARY[
+                            shipments.find((s) => s.id === Number(cpShipmentId))?.mode ||
+                              TransportMode.SEA
+                          ] || ['LOCATION_UPDATE']
+                        ).map((evType) => (
+                          <option key={evType} value={evType}>
+                            {translateEventType(evType, lang)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#072D59] mb-1">
+                        {isId ? '3. Pembaruan Status (Opsional)' : '3. Status Update (Optional)'}
+                      </label>
+                      <select
+                        value={cpStatusAfter}
+                        onChange={(e) => setCpStatusAfter(e.target.value)}
+                        className="w-full bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg px-3 py-2 text-[12px]"
+                      >
+                        <option value="">
+                          {isId ? 'Tetap pada status saat ini' : 'Keep current status'}
+                        </option>
+                        <option value={ShipmentStatus.BOOKED}>
+                          {translateShipmentStatus(ShipmentStatus.BOOKED, lang)}
+                        </option>
+                        <option value={ShipmentStatus.PICKED_UP}>
+                          {translateShipmentStatus(ShipmentStatus.PICKED_UP, lang)}
+                        </option>
+                        <option value={ShipmentStatus.IN_TRANSIT}>
+                          {translateShipmentStatus(ShipmentStatus.IN_TRANSIT, lang)}
+                        </option>
+                        <option value={ShipmentStatus.DELIVERED}>
+                          {translateShipmentStatus(ShipmentStatus.DELIVERED, lang)}
+                        </option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#072D59] mb-1">
+                        {isId ? '4. Waktu Checkpoint (UTC)' : '4. Checkpoint Timestamp (UTC)'}
+                      </label>
+                      <input
+                        type="datetime-local"
+                        required
+                        value={cpTimestamp}
+                        onChange={(e) => setCpTimestamp(e.target.value)}
+                        className="w-full bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg px-3 py-2 text-[12px] font-mono-tabular"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Location Selector: Pick Existing Hub OR Create New Checkpoint / Pier */}
+                  <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#DCE4F0] space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[12px] font-bold text-[#072D59]">
+                        {isId
+                          ? '5. Lokasi Dermaga / Bandara / Titik Checkpoint'
+                          : '5. Checkpoint Pier / Airport / Hub Location'}
+                      </span>
+                      <div className="inline-flex rounded-lg border border-[#CBD5E1] bg-white p-0.5 text-[11.5px]">
+                        <button
+                          type="button"
+                          onClick={() => setCpUseCustomLoc(false)}
+                          className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                            !cpUseCustomLoc
+                              ? 'bg-[#072D59] text-white'
+                              : 'text-[#475569] hover:text-[#072D59]'
+                          }`}
+                        >
+                          {isId ? 'Pilih Dermaga/Hub Terdaftar' : 'Select Existing Hub'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCpUseCustomLoc(true)}
+                          className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                            cpUseCustomLoc
+                              ? 'bg-[#072D59] text-white'
+                              : 'text-[#475569] hover:text-[#072D59]'
+                          }`}
+                        >
+                          {isId ? '+ Ketik Dermaga / Checkpoint Baru' : '+ Custom New Pier / Checkpoint'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {!cpUseCustomLoc ? (
+                      <div>
+                        <select
+                          value={cpLocationId}
+                          onChange={(e) => setCpLocationId(Number(e.target.value))}
+                          className="w-full bg-white border border-[#CBD5E1] rounded-lg px-3 py-2 text-[12px]"
+                        >
+                          {locations.map((loc) => (
+                            <option key={loc.id} value={loc.id}>
+                              [{translateLocationType(loc.type, lang)}] {loc.name} ({loc.code} · {loc.city}, {loc.country})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-[#334155] mb-1">
+                            {isId ? 'Nama Dermaga / Pos Checkpoint Baru' : 'New Pier / Checkpoint Name'}
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={cpCustomLocName}
+                            onChange={(e) => setCpCustomLocName(e.target.value)}
+                            placeholder={isId ? 'contoh: Dermaga Tanjung Emas' : 'e.g. Tanjung Emas Pier'}
+                            className="w-full bg-white border border-[#CBD5E1] rounded-lg px-3 py-1.5 text-[12px]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-[#334155] mb-1">
+                            {isId ? 'Kota / Pelabuhan' : 'City / Port'}
+                          </label>
+                          <div className="flex gap-1">
+                            <input
+                              type="text"
+                              required
+                              value={cpCustomLocCity}
+                              onChange={(e) => setCpCustomLocCity(e.target.value)}
+                              placeholder="Semarang"
+                              className="w-full bg-white border border-[#CBD5E1] rounded-lg px-3 py-1.5 text-[12px]"
+                            />
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const res = await ExternalApiService.geocodePlaceName(
+                                  cpCustomLocCity || cpCustomLocName || 'Semarang'
+                                );
+                                setCpLat(res.latitude);
+                                setCpLng(res.longitude);
+                              }}
+                              className="px-2.5 py-1.5 rounded-lg bg-[#2563EB] text-white text-[11px] font-semibold shrink-0 inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Compass className="w-3 h-3" />
+                              <span>Lat/Lng</span>
+                            </button>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-[#334155] mb-1">
+                              Latitude
+                            </label>
+                            <input
+                              type="number"
+                              step="0.0001"
+                              value={cpLat}
+                              onChange={(e) => setCpLat(Number(e.target.value))}
+                              className="w-full bg-white border border-[#CBD5E1] rounded-lg px-2 py-1.5 text-[12px] font-mono-tabular"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-[#334155] mb-1">
+                              Longitude
+                            </label>
+                            <input
+                              type="number"
+                              step="0.0001"
+                              value={cpLng}
+                              onChange={(e) => setCpLng(Number(e.target.value))}
+                              className="w-full bg-white border border-[#CBD5E1] rounded-lg px-2 py-1.5 text-[12px] font-mono-tabular"
+                            />
+                          </div>
+                        </div>
+                        <label className="flex items-center gap-2 text-[11.5px] font-medium text-[#072D59] pb-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={cpSaveAsHub}
+                            onChange={(e) => setCpSaveAsHub(e.target.checked)}
+                            className="rounded border-[#CBD5E1]"
+                          />
+                          <span>
+                            {isId
+                              ? 'Simpan juga ke Master Dermaga/Hub'
+                              : 'Also save to Master Hubs list'}
+                          </span>
+                        </label>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-end justify-between gap-3">
+                    <div className="flex-1">
+                      <label className="block text-[11px] font-semibold text-[#072D59] mb-1">
+                        {isId ? '6. Catatan Operasional Checkpoint' : '6. Checkpoint Operational Notes'}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={cpDescription}
+                        onChange={(e) => setCpDescription(e.target.value)}
+                        placeholder={
+                          isId
+                            ? 'contoh: Kapal bersandar di dermaga transit untuk bongkar muat...'
+                            : 'e.g. Vessel berthed at transit pier for container handling...'
+                        }
+                        className="w-full bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg px-3 py-2 text-[12px]"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className="px-4 py-2 rounded-lg bg-[#072D59] hover:bg-[#051F3E] text-white text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>{isId ? 'Simpan Checkpoint Baru' : 'Save New Checkpoint'}</span>
+                    </button>
+                  </div>
+                </form>
+              )}
 
               <div className="bg-white border border-[#E3E9F3] rounded-xl p-5 space-y-4">
                 <form
@@ -2372,21 +2810,55 @@ export const App: React.FC = () => {
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2 text-[12px] tabular-nums bg-white px-3.5 py-2 rounded-xl border border-[#DCE4F0]">
-                  <span className="text-[#475569]">{isId ? 'Koridor Aktif:' : 'Active Corridors:'}</span>
-                  <strong className="text-[#072D59]">{roleScopedShipments.length} total</strong>
-                  <span className="text-[#CBD5E1]">·</span>
-                  <span className="text-[#072D59] font-medium">
-                    {isId ? 'Laut' : 'Sea'} {roleScopedShipments.filter((s) => s.mode === TransportMode.SEA).length}
-                  </span>
-                  <span className="text-[#CBD5E1]">·</span>
-                  <span className="text-[#3E6FB4] font-medium">
-                    {isId ? 'Udara' : 'Air'} {roleScopedShipments.filter((s) => s.mode === TransportMode.AIR).length}
-                  </span>
-                  <span className="text-[#CBD5E1]">·</span>
-                  <span className="text-[#2F8F9A] font-medium">
-                    {isId ? 'Darat' : 'Road'} {roleScopedShipments.filter((s) => s.mode === TransportMode.ROAD).length}
-                  </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-2 text-[12px] tabular-nums bg-white px-3.5 py-2 rounded-xl border border-[#DCE4F0]">
+                    <span className="text-[#475569]">{isId ? 'Koridor Aktif:' : 'Active Corridors:'}</span>
+                    <strong className="text-[#072D59]">{roleScopedShipments.length} total</strong>
+                    <span className="text-[#CBD5E1]">·</span>
+                    <span className="text-[#072D59] font-medium">
+                      {isId ? 'Laut' : 'Sea'} {roleScopedShipments.filter((s) => s.mode === TransportMode.SEA).length}
+                    </span>
+                    <span className="text-[#CBD5E1]">·</span>
+                    <span className="text-[#3E6FB4] font-medium">
+                      {isId ? 'Udara' : 'Air'} {roleScopedShipments.filter((s) => s.mode === TransportMode.AIR).length}
+                    </span>
+                    <span className="text-[#CBD5E1]">·</span>
+                    <span className="text-[#2F8F9A] font-medium">
+                      {isId ? 'Darat' : 'Road'} {roleScopedShipments.filter((s) => s.mode === TransportMode.ROAD).length}
+                    </span>
+                  </div>
+
+                  {canMutate && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setIsNewShipmentOpen(true)}
+                        className="px-3.5 py-2 rounded-xl bg-[#072D59] hover:bg-[#051F3E] text-white text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer shadow-2xs transition-colors"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>{isId ? 'Buat Rute Baru' : 'New Route'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveSection('locations')}
+                        className="px-3 py-2 rounded-xl border border-[#CBD5E1] bg-white hover:bg-[#F8FAFC] text-[#072D59] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <Building2 className="w-3.5 h-3.5" />
+                        <span>{isId ? 'Dermaga / Hub Baru' : 'New Pier / Hub'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveSection('tracking');
+                          setShowQuickCheckpointForm(true);
+                        }}
+                        className="px-3 py-2 rounded-xl border border-[#CBD5E1] bg-white hover:bg-[#F8FAFC] text-[#072D59] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <MapPin className="w-3.5 h-3.5" />
+                        <span>{isId ? 'Checkpoint Baru' : 'New Checkpoint'}</span>
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -2546,14 +3018,36 @@ export const App: React.FC = () => {
                       : 'Aggregated corridor performance ranked by active shipment volume (jumlah kargo aktif per rute), haversine distance, and on-time rate'}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleExportCsv}
-                  className="px-3.5 py-2 rounded-lg bg-[#072D59] hover:bg-[#051F3E] text-white text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>{isId ? 'Unduh Rute CSV' : 'Export Routes CSV'}</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {canMutate && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setIsNewShipmentOpen(true)}
+                        className="px-3.5 py-2 rounded-lg bg-[#072D59] hover:bg-[#051F3E] text-white text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>{isId ? 'Buat Rute & Koridor Baru' : 'New Route Corridor'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveSection('locations')}
+                        className="px-3 py-2 rounded-lg border border-[#CBD5E1] bg-white hover:bg-[#F8FAFC] text-[#072D59] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <Building2 className="w-3.5 h-3.5" />
+                        <span>{isId ? 'Tambah Dermaga / Hub' : 'Add Pier / Hub'}</span>
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleExportCsv}
+                    className="px-3.5 py-2 rounded-lg border border-[#CBD5E1] bg-white hover:bg-[#F8FAFC] text-[#072D59] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>{isId ? 'Unduh Rute CSV' : 'Export Routes CSV'}</span>
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -3139,9 +3633,9 @@ export const App: React.FC = () => {
           )}
 
           {/* ===================================================================
-              SECTION 10: CARRIERS MANAGEMENT (Admin Only)
+              SECTION 10: CARRIERS MANAGEMENT (Admin & Operator)
           =================================================================== */}
-          {activeSection === 'carriers' && isAdmin && (
+          {activeSection === 'carriers' && canMutate && (
             <div className="space-y-5">
               <div>
                 <h1 className="text-[21px] font-bold text-[#072D59]">
@@ -3262,19 +3756,21 @@ export const App: React.FC = () => {
           )}
 
           {/* ===================================================================
-              SECTION 11: LOCATIONS & GEOCODING (Admin Only)
+              SECTION 11: LOCATIONS, PIERS (DERMAGA) & GEOCODING (Admin & Operator)
           =================================================================== */}
-          {activeSection === 'locations' && isAdmin && (
+          {activeSection === 'locations' && canMutate && (
             <div className="space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h1 className="text-[21px] font-bold text-[#072D59]">
-                    {isId ? 'Registri Lokasi, Pelabuhan, Bandara & Depo Dunia' : 'Locations & Hubs Registry'}
+                    {isId
+                      ? 'Registri Dermaga, Pelabuhan, Bandara & Checkpoint Hub'
+                      : 'Piers, Seaports, Airports & Logistics Hubs Registry'}
                   </h1>
                   <p className="text-[13px] text-[#6B7A93]">
                     {isId
-                      ? 'Daftarkan Pelabuhan Laut, Bandara Kargo, dan Depo Darat dengan pencarian koordinat Latitude & Longitude otomatis serta pengelolaan hub'
-                      : 'Register Seaports, Airports, and Road Depots with automatic Latitude & Longitude coordinate lookup and hub management'}
+                      ? 'Tambahkan Dermaga/Pelabuhan Laut, Bandara Kargo, atau Depo Darat baru lengkap dengan koordinat Latitude & Longitude otomatis untuk rute dan checkpoint'
+                      : 'Register new Seaports/Piers, Cargo Airports, and Road Depots with automatic Latitude & Longitude coordinate lookup for routes and checkpoints'}
                   </p>
                 </div>
                 {locations.length < SEED_LOCATIONS.length && (
@@ -3965,7 +4461,7 @@ export const App: React.FC = () => {
         onResolveException={handleResolveException}
       />
 
-      {/* CREATE NEW SHIPMENT MODAL */}
+      {/* CREATE NEW SHIPMENT & ROUTE MODAL */}
       <NewShipmentModal
         isOpen={isNewShipmentOpen}
         onClose={() => setIsNewShipmentOpen(false)}
@@ -3973,6 +4469,7 @@ export const App: React.FC = () => {
         locations={locations}
         customers={users}
         lang={lang}
+        onCreateLocation={canMutate ? handleCreateInlineLocation : undefined}
         onCreateShipment={handleCreateShipment}
       />
     </div>

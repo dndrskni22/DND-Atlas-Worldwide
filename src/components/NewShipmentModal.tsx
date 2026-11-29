@@ -2,13 +2,15 @@ import React, { useEffect, useState } from 'react';
 import {
   Carrier,
   Location,
+  LocationType,
   TransportMode,
   User,
   UserRole,
 } from '../types/cargotrace';
-import { Language, translateMode } from '../i18n/translations';
+import { Language, translateLocationType, translateMode } from '../i18n/translations';
+import { ExternalApiService } from '../services/ExternalApiService';
 import { ModeIconChip } from './CargoTraceUI';
-import { X, AlertCircle, Plus } from 'lucide-react';
+import { X, AlertCircle, Plus, Compass, Building2 } from 'lucide-react';
 
 interface NewShipmentModalProps {
   isOpen: boolean;
@@ -17,8 +19,18 @@ interface NewShipmentModalProps {
   locations: Location[];
   customers: User[];
   lang?: Language;
+  onCreateLocation?: (payload: {
+    code: string;
+    name: string;
+    city: string;
+    country: string;
+    type: LocationType;
+    latitude: number;
+    longitude: number;
+  }) => Location;
   onCreateShipment: (payload: {
     mode: TransportMode;
+    route_code?: string;
     customer_id: number;
     carrier_id: number;
     origin_location_id: number;
@@ -39,6 +51,7 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
   locations,
   customers,
   lang = 'id',
+  onCreateLocation,
   onCreateShipment,
 }) => {
   const [mode, setMode] = useState<TransportMode>(TransportMode.SEA);
@@ -46,6 +59,7 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
   const [carrierId, setCarrierId] = useState<number>(1);
   const [originId, setOriginId] = useState<number>(1); // IDTPP Seaport
   const [destinationId, setDestinationId] = useState<number>(5); // NLRTM Seaport
+  const [customRouteCode, setCustomRouteCode] = useState<string>('');
   const [vehicleRef, setVehicleRef] = useState('MV Java Horizon · Voy 512W');
   const [cargoType, setCargoType] = useState('Industrial Electrical Switchgear');
   const [weightKg, setWeightKg] = useState<number>(28500);
@@ -55,7 +69,22 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
   const [validationError, setValidationError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
 
+  // Inline New Dermaga / Hub Builder State
+  const [showInlineHubForm, setShowInlineHubForm] = useState<false | 'origin' | 'destination'>(false);
+  const [hubCode, setHubCode] = useState('');
+  const [hubName, setHubName] = useState('');
+  const [hubCity, setHubCity] = useState('');
+  const [hubCountry, setHubCountry] = useState('Indonesia');
+  const [hubType, setHubType] = useState<LocationType>(LocationType.SEAPORT);
+  const [hubLat, setHubLat] = useState<number>(-6.9482);
+  const [hubLng, setHubLng] = useState<number>(110.4239);
+  const [hubGeocoding, setHubGeocoding] = useState(false);
+
   const isId = lang === 'id';
+
+  const originObj = locations.find((l) => l.id === Number(originId));
+  const destObj = locations.find((l) => l.id === Number(destinationId));
+  const suggestedRouteCode = `RT-0${originObj?.id || 1}${destObj?.id || 2}-${originObj?.code || 'ORIG'}-${destObj?.code || 'DEST'}`;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -68,10 +97,18 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
 
   if (!isOpen) return null;
 
+  const expectedHubTypeForMode = (m: TransportMode): LocationType =>
+    m === TransportMode.SEA
+      ? LocationType.SEAPORT
+      : m === TransportMode.AIR
+      ? LocationType.AIRPORT
+      : LocationType.DEPOT;
+
   const handleModePreset = (newMode: TransportMode) => {
     setMode(newMode);
     setValidationError(null);
     setFieldErrors({});
+    setHubType(expectedHubTypeForMode(newMode));
     if (newMode === TransportMode.SEA) {
       setCarrierId(1);
       setOriginId(1);
@@ -90,6 +127,52 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
     }
   };
 
+  const handleOpenInlineHub = (target: 'origin' | 'destination') => {
+    setShowInlineHubForm(target);
+    setHubType(expectedHubTypeForMode(mode));
+    if (mode === TransportMode.SEA) {
+      setHubCode('IDSRG');
+      setHubName('Dermaga Tanjung Emas');
+      setHubCity('Semarang');
+      setHubCountry('Indonesia');
+      setHubLat(-6.9482);
+      setHubLng(110.4239);
+    } else if (mode === TransportMode.AIR) {
+      setHubCode('DPS');
+      setHubName('Terminal Kargo I Gusti Ngurah Rai');
+      setHubCity('Denpasar');
+      setHubCountry('Indonesia');
+      setHubLat(-8.7482);
+      setHubLng(115.2126);
+    } else {
+      setHubCode('IDBDG');
+      setHubName('Depo Logistik Gedebage');
+      setHubCity('Bandung');
+      setHubCountry('Indonesia');
+      setHubLat(-6.9457);
+      setHubLng(107.6928);
+    }
+  };
+
+  const handleSaveInlineHub = () => {
+    if (!onCreateLocation || !hubCode.trim() || !hubName.trim()) return;
+    const created = onCreateLocation({
+      code: hubCode.trim().toUpperCase(),
+      name: hubName.trim(),
+      city: hubCity.trim() || hubName.trim(),
+      country: hubCountry.trim() || 'Indonesia',
+      type: hubType,
+      latitude: Number(hubLat),
+      longitude: Number(hubLng),
+    });
+    if (showInlineHubForm === 'origin') {
+      setOriginId(created.id);
+    } else if (showInlineHubForm === 'destination') {
+      setDestinationId(created.id);
+    }
+    setShowInlineHubForm(false);
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setValidationError(null);
@@ -100,6 +183,7 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
 
     const res = onCreateShipment({
       mode,
+      route_code: customRouteCode.trim() || suggestedRouteCode,
       customer_id: Number(customerId),
       carrier_id: Number(carrierId),
       origin_location_id: Number(originId),
@@ -123,34 +207,36 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#072D59]/45 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-[#072D59]/45 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
       role="dialog"
       aria-label="Create new multimodal shipment"
     >
-      <div className="bg-white border border-[#E3E9F3] rounded-xl max-w-2xl w-full shadow-2xl overflow-hidden">
+      <div className="bg-white border border-[#E3E9F3] rounded-xl max-w-2xl w-full shadow-2xl overflow-hidden my-auto max-h-[94vh] flex flex-col">
         {/* Header */}
-        <div className="px-6 py-4 bg-[#F4F7FB] border-b border-[#E3E9F3] flex items-center justify-between">
+        <div className="px-4 sm:px-6 py-4 bg-[#F4F7FB] border-b border-[#E3E9F3] flex items-center justify-between shrink-0">
           <div>
-            <h2 className="text-[17px] font-bold text-[#072D59]">
-              {isId ? 'Buat Pengiriman Multimoda Baru' : 'Create Multimodal Shipment'}
-            </h2>
-            <p className="text-[12.5px] text-[#475569]">
+            <h2 className="text-[16px] sm:text-[17px] font-bold text-[#072D59]">
               {isId
-                ? 'Daftarkan pengiriman kargo laut, udara, atau darat dengan validasi kecocokan lokasi hub asal & tujuan.'
-                : 'Register a sea, air, or overland waybill with origin and destination hub validation.'}
+                ? 'Buat Rute & Pengiriman Multimoda Baru'
+                : 'Create New Multimodal Route & Shipment'}
+            </h2>
+            <p className="text-[12px] sm:text-[12.5px] text-[#475569]">
+              {isId
+                ? 'Daftarkan rute & pengiriman baru, atau klik "+ Dermaga/Hub Baru" untuk menambah pelabuhan, bandara, atau depo baru.'
+                : 'Register a new route & waybill, or click "+ New Pier/Hub" to add a custom seaport, airport, or depot inline.'}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close new shipment modal"
-            className="p-1.5 rounded-lg text-[#6B7A93] hover:text-[#072D59] hover:bg-[#DBF2FC]/50"
+            className="p-1.5 rounded-lg text-[#6B7A93] hover:text-[#072D59] hover:bg-[#DBF2FC]/50 shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 text-[12.5px]">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-4 text-[12.5px] overflow-y-auto">
           {validationError && (
             <div
               role="alert"
@@ -175,7 +261,7 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
                 ? '1. Pilih Moda Transportasi Utama'
                 : '1. Select Primary Transport Mode (Option A)'}
             </label>
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               {[TransportMode.SEA, TransportMode.AIR, TransportMode.ROAD].map((m) => (
                 <button
                   key={m}
@@ -195,7 +281,7 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
                     <div className="text-[10.5px] text-[#6B7A93]">
                       {m === TransportMode.SEA
                         ? isId
-                          ? 'Pelabuhan → Pelabuhan'
+                          ? 'Dermaga → Dermaga'
                           : 'Seaport → Seaport'
                         : m === TransportMode.AIR
                         ? isId
@@ -210,6 +296,154 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
               ))}
             </div>
           </div>
+
+          {/* Inline New Dermaga / Bandara / Depo Creator */}
+          {showInlineHubForm && onCreateLocation && (
+            <div className="p-3.5 rounded-xl bg-[#F0F7FF] border border-[#93C5FD] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Building2 className="w-4 h-4 text-[#072D59]" />
+                  <span className="font-bold text-[#072D59] text-[12.5px]">
+                    {isId
+                      ? `Tambah Dermaga / Bandara / Depo Baru (${
+                          showInlineHubForm === 'origin' ? 'Untuk Lokasi Asal' : 'Untuk Lokasi Tujuan'
+                        })`
+                      : `Add New Pier / Airport / Depot (${
+                          showInlineHubForm === 'origin' ? 'For Origin' : 'For Destination'
+                        })`}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowInlineHubForm(false)}
+                  className="text-[11px] font-semibold text-[#475569] hover:text-[#072D59]"
+                >
+                  {isId ? 'Tutup' : 'Close'}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#072D59] mb-1">
+                    {isId ? 'Kode (UN/LOCODE / IATA)' : 'Hub Code'}
+                  </label>
+                  <input
+                    type="text"
+                    value={hubCode}
+                    onChange={(e) => setHubCode(e.target.value)}
+                    placeholder="e.g. IDSRG"
+                    className="w-full bg-white border border-[#CBD5E1] rounded-lg px-2.5 py-1.5 text-[12px] font-mono-tabular"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#072D59] mb-1">
+                    {isId ? 'Nama Dermaga / Terminal / Hub' : 'Facility / Pier Name'}
+                  </label>
+                  <input
+                    type="text"
+                    value={hubName}
+                    onChange={(e) => setHubName(e.target.value)}
+                    placeholder={isId ? 'contoh: Dermaga Tanjung Emas' : 'e.g. Tanjung Emas Pier'}
+                    className="w-full bg-white border border-[#CBD5E1] rounded-lg px-2.5 py-1.5 text-[12px]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#072D59] mb-1">
+                    {isId ? 'Tipe Fasilitas' : 'Facility Type'}
+                  </label>
+                  <select
+                    value={hubType}
+                    onChange={(e) => setHubType(e.target.value as LocationType)}
+                    className="w-full bg-white border border-[#CBD5E1] rounded-lg px-2.5 py-1.5 text-[12px]"
+                  >
+                    <option value={LocationType.SEAPORT}>{translateLocationType(LocationType.SEAPORT, lang)}</option>
+                    <option value={LocationType.AIRPORT}>{translateLocationType(LocationType.AIRPORT, lang)}</option>
+                    <option value={LocationType.DEPOT}>{translateLocationType(LocationType.DEPOT, lang)}</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#072D59] mb-1">
+                    {isId ? 'Kota' : 'City'}
+                  </label>
+                  <div className="flex gap-1">
+                    <input
+                      type="text"
+                      value={hubCity}
+                      onChange={(e) => setHubCity(e.target.value)}
+                      placeholder="Semarang"
+                      className="w-full bg-white border border-[#CBD5E1] rounded-lg px-2.5 py-1.5 text-[12px]"
+                    />
+                    <button
+                      type="button"
+                      disabled={hubGeocoding}
+                      onClick={async () => {
+                        setHubGeocoding(true);
+                        const res = await ExternalApiService.geocodePlaceName(
+                          hubCity || hubName || 'Semarang'
+                        );
+                        setHubLat(res.latitude);
+                        setHubLng(res.longitude);
+                        if (res.country) setHubCountry(res.country);
+                        setHubGeocoding(false);
+                      }}
+                      className="px-2 py-1 rounded-lg bg-[#2563EB] text-white text-[11px] font-semibold shrink-0 inline-flex items-center gap-1 cursor-pointer"
+                      title={isId ? 'Cari koordinat otomatis' : 'Auto geocode coordinates'}
+                    >
+                      <Compass className="w-3 h-3" />
+                      <span>{hubGeocoding ? '...' : 'Lat/Lng'}</span>
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#072D59] mb-1">
+                    {isId ? 'Negara' : 'Country'}
+                  </label>
+                  <input
+                    type="text"
+                    value={hubCountry}
+                    onChange={(e) => setHubCountry(e.target.value)}
+                    placeholder="Indonesia"
+                    className="w-full bg-white border border-[#CBD5E1] rounded-lg px-2.5 py-1.5 text-[12px]"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#072D59] mb-1">Lat</label>
+                    <input
+                      type="number"
+                      step="0.0001"
+                      value={hubLat}
+                      onChange={(e) => setHubLat(Number(e.target.value))}
+                      className="w-full bg-white border border-[#CBD5E1] rounded-lg px-2 py-1.5 text-[11.5px] font-mono-tabular"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#072D59] mb-1">Lng</label>
+                    <input
+                      type="number"
+                      step="0.0001"
+                      value={hubLng}
+                      onChange={(e) => setHubLng(Number(e.target.value))}
+                      className="w-full bg-white border border-[#CBD5E1] rounded-lg px-2 py-1.5 text-[11.5px] font-mono-tabular"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={handleSaveInlineHub}
+                  className="px-3 py-1.5 rounded-lg bg-[#072D59] hover:bg-[#051F3E] text-white text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>
+                    {isId ? 'Simpan & Pakai Dermaga/Hub Ini' : 'Save & Select This Hub'}
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
@@ -259,12 +493,23 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
             </div>
 
             <div>
-              <label
-                htmlFor="new-shipment-origin"
-                className="block text-[11.5px] font-semibold text-[#243350] mb-1"
-              >
-                {isId ? 'Lokasi Asal (Origin)' : 'Origin Location'}
-              </label>
+              <div className="flex items-center justify-between gap-1 mb-1">
+                <label
+                  htmlFor="new-shipment-origin"
+                  className="block text-[11.5px] font-semibold text-[#243350]"
+                >
+                  {isId ? 'Dermaga / Lokasi Asal (Origin)' : 'Origin Pier / Hub'}
+                </label>
+                {onCreateLocation && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenInlineHub('origin')}
+                    className="text-[11px] font-bold text-[#2563EB] hover:underline cursor-pointer"
+                  >
+                    {isId ? '+ Dermaga/Hub Baru' : '+ New Pier/Hub'}
+                  </button>
+                )}
+              </div>
               <select
                 id="new-shipment-origin"
                 value={originId}
@@ -280,12 +525,23 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
             </div>
 
             <div>
-              <label
-                htmlFor="new-shipment-destination"
-                className="block text-[11.5px] font-semibold text-[#243350] mb-1"
-              >
-                {isId ? 'Lokasi Tujuan (Destination)' : 'Destination Location'}
-              </label>
+              <div className="flex items-center justify-between gap-1 mb-1">
+                <label
+                  htmlFor="new-shipment-destination"
+                  className="block text-[11.5px] font-semibold text-[#243350]"
+                >
+                  {isId ? 'Dermaga / Lokasi Tujuan (Destination)' : 'Destination Pier / Hub'}
+                </label>
+                {onCreateLocation && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenInlineHub('destination')}
+                    className="text-[11px] font-bold text-[#2563EB] hover:underline cursor-pointer"
+                  >
+                    {isId ? '+ Dermaga/Hub Baru' : '+ New Pier/Hub'}
+                  </button>
+                )}
+              </div>
               <select
                 id="new-shipment-destination"
                 value={destinationId}
@@ -302,11 +558,30 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
 
             <div>
               <label
+                htmlFor="new-shipment-routecode"
+                className="block text-[11.5px] font-semibold text-[#243350] mb-1"
+              >
+                {isId
+                  ? 'Kode Rute / Koridor Baru (Otomatis atau Kustom)'
+                  : 'Route / Corridor Code (Auto or Custom)'}
+              </label>
+              <input
+                id="new-shipment-routecode"
+                type="text"
+                value={customRouteCode}
+                onChange={(e) => setCustomRouteCode(e.target.value)}
+                placeholder={suggestedRouteCode}
+                className="w-full bg-white border border-[#E3E9F3] rounded-lg px-3 py-2 text-[12.5px] font-mono-tabular"
+              />
+            </div>
+
+            <div>
+              <label
                 htmlFor="new-shipment-vehicle"
                 className="block text-[11.5px] font-semibold text-[#243350] mb-1"
               >
                 {isId
-                  ? 'Referensi Kendaraan (Nama Kapal / No. Penerbangan / Plat Truk)'
+                  ? 'Nama Kapal / No. Penerbangan / Plat Truk'
                   : 'Vehicle Reference (Vessel / Flight / Plate)'}
               </label>
               <input
@@ -319,7 +594,7 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
               />
             </div>
 
-            <div>
+            <div className="sm:col-span-2">
               <label
                 htmlFor="new-shipment-cargo"
                 className="block text-[11.5px] font-semibold text-[#243350] mb-1"
@@ -407,15 +682,15 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
             </div>
           </div>
 
-          <div className="pt-3 border-t border-[#E3E9F3] flex items-center justify-between gap-3">
+          <div className="pt-3 border-t border-[#E3E9F3] flex flex-wrap items-center justify-between gap-3">
             <span className="text-[11.5px] text-[#475569]">
               {isId ? (
                 <>
-                  Pengiriman baru dimulai dengan status <strong>Dibuat (Created)</strong>.
+                  Rute & pengiriman baru dimulai dengan status <strong>Dibuat (Created)</strong>.
                 </>
               ) : (
                 <>
-                  New shipments start in <strong>Created</strong> status.
+                  New route & shipment starts in <strong>Created</strong> status.
                 </>
               )}
             </span>
@@ -429,10 +704,10 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-lg bg-[#072D59] text-white text-[12.5px] font-semibold hover:bg-[#051F3E] inline-flex items-center gap-1.5"
+                className="px-4 py-2 rounded-lg bg-[#072D59] text-white text-[12.5px] font-semibold hover:bg-[#051F3E] inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
-                <span>{isId ? 'Simpan Pengiriman' : 'Create Shipment'}</span>
+                <span>{isId ? 'Simpan Rute & Pengiriman' : 'Create Route & Shipment'}</span>
               </button>
             </div>
           </div>
@@ -441,3 +716,4 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
     </div>
   );
 };
+
