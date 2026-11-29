@@ -102,6 +102,8 @@ import {
   LogOut,
   Trash2,
   Compass,
+  Menu,
+  X,
 } from 'lucide-react';
 
 type ActiveSection =
@@ -178,6 +180,7 @@ export const App: React.FC = () => {
   // Navigation & Sidebar
   const [activeSection, setActiveSection] = useState<ActiveSection>('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Core Domain State
   const [settings, setSettings] = useState<GroupConfigSettings>(INITIAL_GROUP_SETTINGS);
@@ -1038,27 +1041,219 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className="h-screen overflow-hidden bg-[#F4F7FB] text-[#1E293B] flex">
-      {/* LEFT SIDEBAR */}
+    <div className="h-screen overflow-hidden bg-[#F4F7FB] text-[#1E293B] flex relative">
+      {/* MOBILE SLIDE-OVER NAVIGATION DRAWER */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 md:hidden flex">
+          <div
+            className="fixed inset-0 bg-[#0F172A]/45 backdrop-blur-[1px]"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <aside className="relative z-10 w-[272px] max-w-[82vw] h-full overflow-y-auto bg-white border-r border-[#DCE4F0] flex flex-col justify-between shadow-2xl select-none">
+            <div>
+              <div className="h-[58px] px-3.5 border-b border-[#E2E8F0] flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveSection('overview');
+                    setMobileMenuOpen(false);
+                  }}
+                  className="flex items-center overflow-hidden text-left cursor-pointer min-w-0"
+                >
+                  <DndAtlasBrandMark size="sm" subtitle="WORLDWIDE" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(false)}
+                  aria-label="Close navigation menu"
+                  className="p-1.5 rounded-lg text-[#475569] hover:text-[#072D59] hover:bg-[#F4F7FB]"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <nav aria-label="Mobile navigation" className="p-2.5 space-y-0.5">
+                {(
+                  [
+                    { id: 'overview', label: isId ? 'Ringkasan' : 'Overview', icon: LayoutGrid, roles: [UserRole.ADMIN, UserRole.OPERATOR, UserRole.CUSTOMER] },
+                    { id: 'tracking', label: isId ? 'Pelacakan' : 'Tracking', icon: Search, roles: [UserRole.ADMIN, UserRole.OPERATOR, UserRole.CUSTOMER] },
+                    { id: 'shipments', label: isId ? 'Pesanan Saya' : 'My Orders', icon: Package, roles: [UserRole.ADMIN, UserRole.OPERATOR, UserRole.CUSTOMER] },
+                    { id: 'active_routes', label: isId ? 'Peta Rute Aktif' : 'Active routes', icon: MapPin, roles: [UserRole.ADMIN, UserRole.OPERATOR, UserRole.CUSTOMER] },
+                    { id: 'popular_routes', label: isId ? 'Rute Terpopuler' : 'Popular routes', icon: Route, roles: [UserRole.ADMIN, UserRole.OPERATOR, UserRole.CUSTOMER] },
+                    { id: 'weather', label: isId ? 'Prakiraan Cuaca' : 'Weather forecast', icon: CloudSun, roles: [UserRole.ADMIN, UserRole.OPERATOR, UserRole.CUSTOMER] },
+                    { id: 'exceptions', label: isId ? 'Kendala & Hold' : 'Exceptions', icon: AlertTriangle, roles: [UserRole.ADMIN, UserRole.OPERATOR, UserRole.CUSTOMER] },
+                    { id: 'notifications', label: isId ? 'Notifikasi' : 'Notifications', icon: Bell, roles: [UserRole.ADMIN, UserRole.OPERATOR, UserRole.CUSTOMER], badge: unreadNotificationsCount },
+                    { id: 'history', label: isId ? 'Riwayat Audit' : 'History', icon: History, roles: [UserRole.ADMIN] },
+                  ] as const
+                )
+                  .filter((item) => (item.roles as readonly UserRole[]).includes(currentUser.role))
+                  .map((item) => {
+                    const Icon = item.icon;
+                    const isActive = activeSection === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveSection(item.id);
+                          setMobileMenuOpen(false);
+                        }}
+                        className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-lg text-[13px] font-medium transition-colors ${
+                          isActive
+                            ? 'bg-[#DBF2FC] text-[#072D59] font-semibold'
+                            : 'text-[#475569] hover:text-[#072D59] hover:bg-[#F4F7FB]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 truncate">
+                          <Icon
+                            className={`w-4 h-4 shrink-0 ${
+                              isActive ? 'text-[#072D59]' : 'text-[#475569]'
+                            }`}
+                            strokeWidth={1.9}
+                          />
+                          <span className="truncate">{item.label}</span>
+                        </div>
+                        {'badge' in item && item.badge ? (
+                          <span className="px-1.5 py-0.2 rounded-md text-[10.5px] font-bold bg-[#FD6E88] text-white tabular-nums">
+                            {item.badge}
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+
+                {isAdmin && (
+                  <div className="pt-3 mt-3 border-t border-[#DCE4F0] space-y-0.5">
+                    <div className="px-3 pb-1 text-[11px] font-semibold text-[#475569]">
+                      {isId ? 'Administrasi' : 'Administration'}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveSection('carriers');
+                        setMobileMenuOpen(false);
+                      }}
+                      className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13px] font-medium transition-colors ${
+                        activeSection === 'carriers'
+                          ? 'bg-[#DBF2FC] text-[#072D59] font-semibold'
+                          : 'text-[#475569] hover:text-[#072D59] hover:bg-[#F4F7FB]'
+                      }`}
+                    >
+                      <Navigation className="w-4 h-4 shrink-0" />
+                      <span>{isId ? 'Maskapai & Armada' : 'Carriers & Fleet'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveSection('locations');
+                        setMobileMenuOpen(false);
+                      }}
+                      className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13px] font-medium transition-colors ${
+                        activeSection === 'locations'
+                          ? 'bg-[#DBF2FC] text-[#072D59] font-semibold'
+                          : 'text-[#475569] hover:text-[#072D59] hover:bg-[#F4F7FB]'
+                      }`}
+                    >
+                      <Building2 className="w-4 h-4 shrink-0" />
+                      <span>{isId ? 'Lokasi & Pelabuhan' : 'Locations & Hubs'}</span>
+                    </button>
+                  </div>
+                )}
+              </nav>
+            </div>
+
+            <div className="p-2.5 space-y-2 border-t border-[#DCE4F0]">
+              <div className="space-y-0.5">
+                <div className="px-3 pb-1 text-[11px] font-semibold text-[#475569]">
+                  {isId ? 'Preferensi' : 'Preferences'}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveSection('settings');
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors ${
+                    activeSection === 'settings'
+                      ? 'bg-[#DBF2FC] text-[#072D59] font-semibold'
+                      : 'text-[#475569] hover:text-[#072D59] hover:bg-[#F4F7FB]'
+                  }`}
+                >
+                  <Settings className="w-4 h-4 shrink-0" />
+                  <span>{isId ? 'Pengaturan SLA' : 'Setting'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveSection('code_ownership');
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors ${
+                    activeSection === 'code_ownership'
+                      ? 'bg-[#DBF2FC] text-[#072D59] font-semibold'
+                      : 'text-[#475569] hover:text-[#072D59] hover:bg-[#F4F7FB]'
+                  }`}
+                >
+                  <HelpCircle className="w-4 h-4 shrink-0" />
+                  <span>{isId ? 'Panduan Arsitektur' : 'Architecture Guide'}</span>
+                </button>
+              </div>
+
+              <div className="p-2 rounded-xl bg-[#F8FAFC] border border-[#DCE4F0] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 overflow-hidden">
+                  <div className="w-8 h-8 rounded-full bg-[#072D59] text-white font-bold text-xs flex items-center justify-center shrink-0">
+                    {currentUser.avatar_initials}
+                  </div>
+                  <div className="truncate">
+                    <div className="text-[12.5px] font-bold text-[#072D59] truncate">
+                      {currentUser.name}
+                    </div>
+                    <div className="text-[11px] text-[#475569] truncate">
+                      {currentUser.email}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  title="Sign out"
+                  aria-label="Sign out"
+                  className="p-1.5 rounded-lg text-[#475569] hover:text-[#9F1D35] hover:bg-[#FFF0F3] transition-colors shrink-0 cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* DESKTOP LEFT SIDEBAR */}
       <aside
-        className={`${
+        className={`hidden md:flex ${
           sidebarCollapsed ? 'w-[68px]' : 'w-[256px]'
-        } h-screen overflow-y-auto bg-white border-r border-[#DCE4F0] flex flex-col justify-between shrink-0 transition-all duration-200 select-none`}
+        } h-screen overflow-y-auto bg-white border-r border-[#DCE4F0] flex-col justify-between shrink-0 transition-all duration-200 select-none`}
       >
         {/* Top Workspace Header — DND Atlas Worldwide */}
         <div>
-          <div className="h-[60px] px-3 border-b border-[#E2E8F0] flex items-center justify-between gap-1.5">
-            <button
-              type="button"
-              onClick={() => setActiveSection('overview')}
-              className="flex items-center overflow-hidden text-left cursor-pointer min-w-0"
-            >
-              <DndAtlasBrandMark
-                size="sm"
-                iconOnly={sidebarCollapsed}
-                subtitle="WORLDWIDE"
-              />
-            </button>
+          <div
+            className={`h-[60px] px-3 border-b border-[#E2E8F0] flex items-center ${
+              sidebarCollapsed ? 'justify-center' : 'justify-between gap-1.5'
+            }`}
+          >
+            {!sidebarCollapsed && (
+              <button
+                type="button"
+                onClick={() => setActiveSection('overview')}
+                className="flex items-center overflow-hidden text-left cursor-pointer min-w-0"
+              >
+                <DndAtlasBrandMark
+                  size="sm"
+                  iconOnly={false}
+                  subtitle="WORLDWIDE"
+                />
+              </button>
+            )}
 
             <button
               type="button"
@@ -1226,20 +1421,28 @@ export const App: React.FC = () => {
       {/* MAIN WORKSPACE CONTENT AREA */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* TOP BAR — Clean unclipped section breadcrumb & timestamp on left, actions on right */}
-        <header className="h-[58px] bg-white border-b border-[#E2E8F0] px-5 flex items-center justify-between gap-4 shrink-0">
-          {/* Left: Clean Section Name + Timestamp */}
-          <div className="flex items-center gap-2.5 text-[13px] whitespace-nowrap">
-            <span className="font-bold text-[#072D59]">
+        <header className="h-[58px] bg-white border-b border-[#E2E8F0] px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4 shrink-0">
+          {/* Left: Mobile Menu Button + Clean Section Name + Timestamp */}
+          <div className="flex items-center gap-2 sm:gap-2.5 text-[13px] min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open navigation menu"
+              className="md:hidden p-1.5 -ml-1 rounded-lg text-[#072D59] hover:bg-[#F4F7FB] shrink-0"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <span className="font-bold text-[#072D59] truncate">
               {isId ? SECTION_LABELS_ID[activeSection] : SECTION_LABELS_EN[activeSection]}
             </span>
-            <span className="text-[#CBD5E1]" aria-hidden="true">·</span>
-            <span className="text-[#64748B] tabular-nums text-[12.5px]">
+            <span className="hidden lg:inline text-[#CBD5E1]" aria-hidden="true">·</span>
+            <span className="hidden lg:inline text-[#64748B] tabular-nums text-[12.5px] whitespace-nowrap">
               {serverClock} UTC
             </span>
           </div>
 
           {/* Right: Language Switcher + User Badge + Primary Action Button + Sign Out */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <LanguageSwitcher lang={lang} onChange={handleChangeLang} />
 
             <span className="hidden xl:inline-flex items-center gap-1.5 text-[12.5px] text-[#475569] mr-1">
@@ -1251,27 +1454,29 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setIsNewShipmentOpen(true)}
-                className="px-3.5 py-1.5 rounded-lg bg-[#072D59] hover:bg-[#051F3E] text-white text-[12.5px] font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer shadow-2xs"
+                className="px-2.5 sm:px-3.5 py-1.5 rounded-lg bg-[#072D59] hover:bg-[#051F3E] text-white text-[12px] sm:text-[12.5px] font-semibold transition-colors inline-flex items-center gap-1 sm:gap-1.5 whitespace-nowrap cursor-pointer shadow-2xs"
               >
-                <Plus className="w-4 h-4" />
-                <span>{isId ? 'Tambah Pengiriman' : 'Add Shipping'}</span>
+                <Plus className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline">{isId ? 'Tambah Pengiriman' : 'Add Shipping'}</span>
+                <span className="sm:hidden">{isId ? 'Tambah' : 'Add'}</span>
               </button>
             )}
 
             <button
               type="button"
               onClick={handleSignOut}
-              className="px-2.5 py-1.5 rounded-lg border border-[#E2E8F0] text-[#475569] hover:text-[#072D59] hover:bg-[#F8FAFC] text-[12px] font-medium transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="px-2 sm:px-2.5 py-1.5 rounded-lg border border-[#E2E8F0] text-[#475569] hover:text-[#072D59] hover:bg-[#F8FAFC] text-[12px] font-medium transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              title={isId ? 'Keluar' : 'Sign out'}
             >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>{isId ? 'Keluar' : 'Sign out'}</span>
+              <LogOut className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">{isId ? 'Keluar' : 'Sign out'}</span>
             </button>
           </div>
         </header>
 
         {/* Toast Notification Banner */}
         {toastMessage && (
-          <div className="mx-5 mt-3 px-4 py-2.5 rounded-xl bg-[#072D59] text-white text-[12.5px] font-medium flex items-center justify-between shadow-md">
+          <div className="mx-3 sm:mx-5 mt-3 px-4 py-2.5 rounded-xl bg-[#072D59] text-white text-[12.5px] font-medium flex items-center justify-between shadow-md">
             <span className="flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-[#DBF2FC]" />
               {toastMessage}
@@ -1287,14 +1492,14 @@ export const App: React.FC = () => {
         )}
 
         {/* PAGE VIEWPORT */}
-        <main className="flex-1 p-5 space-y-4 overflow-y-auto">
+        <main className="flex-1 p-3 sm:p-5 space-y-4 overflow-y-auto">
           {/* ===================================================================
               SECTION 1: LOGISTICS OVERVIEW DASHBOARD (Yuke.inc Reference Layout)
           =================================================================== */}
           {activeSection === 'overview' && (
             <div className="space-y-4">
               {/* Single 4-Column Row of KPI Cards */}
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3.5">
                 <KpiStatCard
                   percentage={kpiMetrics.onTimeRate}
                   barColorHex="#1E40AF"
@@ -1346,8 +1551,8 @@ export const App: React.FC = () => {
               </div>
 
               {/* Filter & Search Toolbar Row */}
-              <div className="flex flex-wrap items-center justify-between gap-2.5">
-                <div className="flex items-center gap-2.5 flex-1 min-w-[260px]">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 flex-1 min-w-0">
                   <select
                     aria-label="Filter by transport mode"
                     value={modeFilter}
@@ -1355,7 +1560,7 @@ export const App: React.FC = () => {
                       setModeFilter(e.target.value as 'ALL' | TransportMode);
                       setCurrentPage(1);
                     }}
-                    className="bg-white border border-[#E2E8F0] rounded-xl px-3.5 py-2 text-[12.5px] font-semibold text-[#0F172A] shadow-2xs focus:outline-none focus:border-[#072D59]"
+                    className="w-full sm:w-auto bg-white border border-[#E2E8F0] rounded-xl px-3.5 py-2 text-[12.5px] font-semibold text-[#0F172A] shadow-2xs focus:outline-none focus:border-[#072D59]"
                   >
                     <option value="ALL">{isId ? 'Semua Moda Pengiriman' : 'Shipping (All)'}</option>
                     <option value={TransportMode.SEA}>{isId ? 'Kargo Laut (SEA)' : 'Sea Freight'}</option>
@@ -1363,7 +1568,7 @@ export const App: React.FC = () => {
                     <option value={TransportMode.ROAD}>{isId ? 'Kargo Darat (ROAD)' : 'Road Freight'}</option>
                   </select>
 
-                  <div className="relative flex-1">
+                  <div className="relative flex-1 min-w-0">
                     <Search className="w-4 h-4 text-[#94A3B8] absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
@@ -1384,14 +1589,14 @@ export const App: React.FC = () => {
                 </div>
 
                 {/* Segmented Time-Range Control */}
-                <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-[#E2E8F0] shadow-2xs">
+                <div className="grid grid-cols-6 sm:inline-flex items-center gap-1 bg-white p-1 rounded-xl border border-[#E2E8F0] shadow-2xs w-full sm:w-auto">
                   {(['15m', '1h', '24h', '3d', '7d', 'all'] as TimeRangeSegment[]).map(
                     (seg) => (
                       <button
                         key={seg}
                         type="button"
                         onClick={() => setTimeSegment(seg)}
-                        className={`px-2.5 py-1 rounded-lg text-[11.5px] font-semibold transition-colors tabular-nums ${
+                        className={`px-2 sm:px-2.5 py-1.5 sm:py-1 rounded-lg text-[11.5px] font-semibold transition-colors tabular-nums text-center ${
                           timeSegment === seg
                             ? 'bg-[#072D59] text-white shadow-2xs'
                             : 'text-[#64748B] hover:text-[#072D59]'

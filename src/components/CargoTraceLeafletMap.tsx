@@ -323,7 +323,9 @@ export const CargoTraceLeafletMap: React.FC<CargoTraceLeafletMapProps> = ({
   });
   const [showHubs, setShowHubs] = useState<boolean>(true);
   const [delayedOnly, setDelayedOnly] = useState<boolean>(false);
-  const [isPanelCollapsed, setIsPanelCollapsed] = useState<boolean>(compactControlDefault);
+  const [isPanelCollapsed, setIsPanelCollapsed] = useState<boolean>(
+    () => compactControlDefault || (typeof window !== 'undefined' && window.innerWidth < 768)
+  );
 
   const layerCounts = useMemo(() => {
     const sea = shipments.filter((s) => s.mode === TransportMode.SEA).length;
@@ -1146,82 +1148,94 @@ export const CargoTraceLeafletMap: React.FC<CargoTraceLeafletMapProps> = ({
       {/* TOP-LEFT: 3D GLOBE & OPENSTREETMAP CONTROL BAR */}
       <div
         data-testid="map-3d-control-bar"
-        className="absolute top-3 left-3 z-[400] bg-white/96 border border-[#CBD5E1] rounded-xl p-1.5 shadow-md flex flex-wrap items-center gap-1.5 select-none"
+        className="absolute top-2.5 left-2.5 right-2.5 md:right-auto md:top-3 md:left-3 z-[400] bg-white/96 border border-[#CBD5E1] rounded-xl p-1.5 shadow-md flex flex-wrap items-center justify-between md:justify-start gap-1 sm:gap-1.5 select-none"
       >
-        {/* Zoom In / Out */}
-        <div className="flex items-center gap-0.5 pr-1.5 border-r border-[#E2E8F0]">
+        <div className="flex items-center gap-1 sm:gap-1.5">
+          {/* Zoom In / Out */}
+          <div className="flex items-center gap-0.5 pr-1 sm:pr-1.5 border-r border-[#E2E8F0]">
+            <button
+              type="button"
+              onClick={() => {
+                glMapRef.current?.zoomIn({ duration: 250 });
+                leafletMapRef.current?.zoomIn();
+              }}
+              aria-label="Zoom in"
+              className="w-7 h-7 rounded-lg bg-[#F8FAFC] hover:bg-[#E2E8F0] text-[#072D59] flex items-center justify-center cursor-pointer"
+              title="Zoom In"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                glMapRef.current?.zoomOut({ duration: 250 });
+                leafletMapRef.current?.zoomOut();
+              }}
+              aria-label="Zoom out"
+              className="w-7 h-7 rounded-lg bg-[#F8FAFC] hover:bg-[#E2E8F0] text-[#072D59] flex items-center justify-center cursor-pointer"
+              title="Zoom Out"
+            >
+              <Minus className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {/* 3D Globe vs 2D Map Toggle */}
           <button
             type="button"
-            onClick={() => {
-              glMapRef.current?.zoomIn({ duration: 250 });
-              leafletMapRef.current?.zoomIn();
-            }}
-            aria-label="Zoom in"
-            className="w-7 h-7 rounded-lg bg-[#F8FAFC] hover:bg-[#E2E8F0] text-[#072D59] flex items-center justify-center cursor-pointer"
-            title="Zoom In"
+            onClick={() => setIsGlobeProjection((prev) => !prev)}
+            className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-[11.5px] font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+              isGlobeProjection
+                ? 'bg-[#072D59] text-white shadow-xs'
+                : 'bg-[#F1F5F9] text-[#334155] hover:bg-[#E2E8F0]'
+            }`}
+            title="Switch between 3D Earth Globe and 2D Flat OpenStreetMap"
           >
-            <Plus className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              glMapRef.current?.zoomOut({ duration: 250 });
-              leafletMapRef.current?.zoomOut();
-            }}
-            aria-label="Zoom out"
-            className="w-7 h-7 rounded-lg bg-[#F8FAFC] hover:bg-[#E2E8F0] text-[#072D59] flex items-center justify-center cursor-pointer"
-            title="Zoom Out"
-          >
-            <Minus className="w-3.5 h-3.5" />
+            <Globe className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">
+              {isGlobeProjection
+                ? isId
+                  ? '3D Globe'
+                  : '3D Globe (OSM)'
+                : isId
+                ? 'Peta 2D'
+                : '2D Flat Map'}
+            </span>
           </button>
         </div>
 
-        {/* 3D Globe vs 2D Map Toggle */}
-        <button
-          type="button"
-          onClick={() => setIsGlobeProjection((prev) => !prev)}
-          className={`px-3 py-1.5 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
-            isGlobeProjection
-              ? 'bg-[#072D59] text-white shadow-xs'
-              : 'bg-[#F1F5F9] text-[#334155] hover:bg-[#E2E8F0]'
-          }`}
-          title="Switch between 3D Earth Globe and 2D Flat OpenStreetMap"
-        >
-          <Globe className="w-3.5 h-3.5" />
-          <span>{isGlobeProjection ? (isId ? 'Bola Dunia 3D (OSM)' : '3D Globe (OSM)') : (isId ? 'Peta Datar 2D' : '2D Flat Map')}</span>
-        </button>
-
         {/* Spin / Orbit Globe Controls */}
-        <div className="flex items-center gap-1 border-l border-[#E2E8F0] pl-1.5">
+        <div className="flex items-center gap-1 border-l border-[#E2E8F0] pl-1 sm:pl-1.5">
           <button
             type="button"
             onClick={() => spinGlobeBy(-28)}
-            className="px-2 py-1 rounded-md text-[11px] font-bold bg-[#F8FAFC] text-[#072D59] hover:bg-[#E2E8F0] cursor-pointer"
+            className="px-1.5 sm:px-2 py-1 rounded-md text-[10.5px] sm:text-[11px] font-bold bg-[#F8FAFC] text-[#072D59] hover:bg-[#E2E8F0] cursor-pointer"
             title="Spin Globe West (Europe / Atlantic)"
           >
-            {isId ? '◀ Putar Barat' : '◀ Spin West'}
+            <span className="sm:hidden">◀</span>
+            <span className="hidden sm:inline">{isId ? '◀ Putar Barat' : '◀ Spin West'}</span>
           </button>
           <button
             type="button"
             onClick={resetGlobeView}
-            className="px-2 py-1 rounded-md text-[11px] font-semibold bg-[#DBF2FC] text-[#072D59] hover:bg-[#B8E2F8] inline-flex items-center gap-1 cursor-pointer"
+            className="px-1.5 sm:px-2 py-1 rounded-md text-[10.5px] sm:text-[11px] font-semibold bg-[#DBF2FC] text-[#072D59] hover:bg-[#B8E2F8] inline-flex items-center gap-1 cursor-pointer"
             title="Center Globe"
           >
-            <Compass className="w-3 h-3" />
-            <span>{isId ? 'Tengah Dunia' : 'Center Corridor'}</span>
+            <Compass className="w-3 h-3 shrink-0" />
+            <span>{isId ? 'Tengah' : 'Center'}</span>
           </button>
           <button
             type="button"
             onClick={() => spinGlobeBy(28)}
-            className="px-2 py-1 rounded-md text-[11px] font-bold bg-[#F8FAFC] text-[#072D59] hover:bg-[#E2E8F0] cursor-pointer"
+            className="px-1.5 sm:px-2 py-1 rounded-md text-[10.5px] sm:text-[11px] font-bold bg-[#F8FAFC] text-[#072D59] hover:bg-[#E2E8F0] cursor-pointer"
             title="Spin Globe East (Asia-Pacific)"
           >
-            {isId ? 'Putar Timur ▶' : 'Spin East ▶'}
+            <span className="sm:hidden">▶</span>
+            <span className="hidden sm:inline">{isId ? 'Putar Timur ▶' : 'Spin East ▶'}</span>
           </button>
         </div>
 
         {/* OpenStreetMap Tile Switcher */}
-        <div className="flex items-center gap-1 border-l border-[#E2E8F0] pl-1.5">
+        <div className="hidden lg:flex items-center gap-1 border-l border-[#E2E8F0] pl-1.5">
           {(['osm_standard', 'osm_humanitarian'] as OsmTileStyle[]).map((styleKey) => (
             <button
               key={styleKey}
@@ -1243,7 +1257,7 @@ export const CargoTraceLeafletMap: React.FC<CargoTraceLeafletMapProps> = ({
       <aside
         aria-label="Map Layer Toggle Panel"
         data-testid="map-layer-toggle-panel"
-        className="absolute top-3 right-3 z-[400] w-[304px] bg-white/98 border border-[#CBD5E1] rounded-xl shadow-md overflow-hidden select-none"
+        className="absolute top-[52px] left-2.5 right-2.5 md:left-auto md:top-3 md:right-3 z-[400] md:w-[304px] bg-white/98 border border-[#CBD5E1] rounded-xl shadow-md overflow-hidden select-none"
       >
         <div className="px-3.5 py-2.5 bg-[#F4F7FB] border-b border-[#E3E9F3] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -1450,7 +1464,7 @@ export const CargoTraceLeafletMap: React.FC<CargoTraceLeafletMapProps> = ({
         data-testid="map-compass-indicator"
         role="region"
         aria-label="Compass rotation indicator"
-        className="absolute bottom-10 right-3 z-[400] bg-white/96 border border-[#CBD5E1] rounded-xl p-2 shadow-md flex flex-col items-center gap-1.5 select-none"
+        className="absolute bottom-2.5 md:bottom-10 right-2.5 md:right-3 z-[400] bg-white/96 border border-[#CBD5E1] rounded-xl p-1.5 md:p-2 shadow-md flex flex-col items-center gap-1 md:gap-1.5 select-none"
       >
         <div className="flex items-center gap-1">
           <button
@@ -1470,13 +1484,13 @@ export const CargoTraceLeafletMap: React.FC<CargoTraceLeafletMapProps> = ({
             onClick={resetBearingToNorth}
             aria-label={`Compass orientation ${compassState.formattedLabel}. Click to reset North`}
             title={`Current Bearing: ${compassState.formattedLabel} · Click to reset North (0° N)`}
-            className="relative w-12 h-12 rounded-full bg-[#F8FAFC] hover:bg-[#DBF2FC]/50 border border-[#CBD5E1] flex items-center justify-center cursor-pointer transition-colors shadow-2xs"
+            className="relative w-10 h-10 md:w-12 md:h-12 rounded-full bg-[#F8FAFC] hover:bg-[#DBF2FC]/50 border border-[#CBD5E1] flex items-center justify-center cursor-pointer transition-colors shadow-2xs"
           >
             <svg
               ref={compassDialSvgRef}
               data-testid="compass-rose-dial"
               viewBox="0 0 48 48"
-              className="w-11 h-11 transition-transform duration-150 ease-out"
+              className="w-9 h-9 md:w-11 md:h-11 transition-transform duration-150 ease-out"
               style={{
                 transform: `rotate(${compassState.needleRotationDeg}deg)`,
               }}
@@ -1559,7 +1573,7 @@ export const CargoTraceLeafletMap: React.FC<CargoTraceLeafletMapProps> = ({
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5 text-[10.5px] font-mono tabular-nums font-bold text-[#072D59]">
+        <div className="flex items-center gap-1.5 text-[10px] md:text-[10.5px] font-mono tabular-nums font-bold text-[#072D59]">
           <span data-testid="compass-bearing-readout">{compassState.formattedLabel}</span>
           {compassState.isRotated && (
             <button
@@ -1575,27 +1589,27 @@ export const CargoTraceLeafletMap: React.FC<CargoTraceLeafletMapProps> = ({
       </div>
 
       {/* Bottom-Left Map Legend */}
-      <div className="absolute bottom-3 left-3 z-[400] bg-white/95 border border-[#CBD5E1] rounded-lg px-3 py-2 shadow-sm flex flex-wrap items-center gap-3.5 text-[11.5px] text-[#1E293B]">
+      <div className="absolute bottom-2.5 md:bottom-3 left-2.5 md:left-3 right-[104px] md:right-auto z-[400] bg-white/95 border border-[#CBD5E1] rounded-lg px-2.5 py-1.5 md:px-3 md:py-2 shadow-sm flex flex-wrap items-center gap-x-2.5 gap-y-1 md:gap-3.5 text-[10.5px] md:text-[11.5px] text-[#1E293B]">
         <span className="font-bold text-[#072D59]">
           {isGlobeProjection
-            ? isId ? 'Bola Dunia 3D (OpenStreetMap):' : '3D Globe (WebGL OpenStreetMap):'
-            : isId ? 'Peta Datar 2D:' : '2D OpenStreetMap:'}
+            ? isId ? 'Bola Dunia 3D:' : '3D Globe:'
+            : isId ? 'Peta 2D:' : '2D Map:'}
         </span>
-        <span className="inline-flex items-center gap-1.5 font-medium">
-          <span className="w-4 h-0.5 rounded-full bg-[#072D59]" />
-          {isId ? 'Jalur Laut (Garis Utuh)' : 'Sea Lane (Solid Curve)'}
+        <span className="inline-flex items-center gap-1 font-medium">
+          <span className="w-3.5 h-0.5 rounded-full bg-[#072D59]" />
+          {isId ? 'Laut' : 'Sea'}
         </span>
-        <span className="inline-flex items-center gap-1.5 font-medium">
-          <span className="w-4 h-0.5 border-b-2 border-dashed border-[#2563EB]" />
-          {isId ? 'Jalur Udara (Putus-putus)' : 'Air Arc (Great-Circle)'}
+        <span className="inline-flex items-center gap-1 font-medium">
+          <span className="w-3.5 h-0.5 border-b-2 border-dashed border-[#2563EB]" />
+          {isId ? 'Udara' : 'Air'}
         </span>
-        <span className="inline-flex items-center gap-1.5 font-medium">
-          <span className="w-4 h-0.5 border-b-2 border-dotted border-[#0D9488]" />
-          {isId ? 'Koridor Darat (Titik-titik)' : 'Road Corridor'}
+        <span className="inline-flex items-center gap-1 font-medium">
+          <span className="w-3.5 h-0.5 border-b-2 border-dotted border-[#0D9488]" />
+          {isId ? 'Darat' : 'Road'}
         </span>
-        <span className="inline-flex items-center gap-1.5 font-medium text-[#9F1D35]">
-          <span className="w-2.5 h-2.5 rounded-full bg-[#FD6E88]" />
-          {isId ? 'Terlambat / Tertahan' : 'Delayed / Hold'}
+        <span className="inline-flex items-center gap-1 font-medium text-[#9F1D35]">
+          <span className="w-2 h-2 rounded-full bg-[#FD6E88]" />
+          {isId ? 'Terlambat' : 'Delayed'}
         </span>
       </div>
     </div>

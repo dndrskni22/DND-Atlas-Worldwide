@@ -262,22 +262,36 @@ export const ShipmentsAnalyticsChart: React.FC<ShipmentsAnalyticsChartProps> = (
   );
 
   return (
-    <div className="bg-white border border-[#E2E8F0] rounded-2xl p-4 shadow-2xs">
+    <div className="bg-white border border-[#E2E8F0] rounded-2xl p-3.5 sm:p-4 shadow-2xs overflow-hidden">
       {/* Header matching Yuke.inc reference */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
-        <div className="flex items-center gap-2">
-          <BarChart3 className="w-4 h-4 text-[#072D59]" />
-          <h2 className="text-[14px] font-bold text-[#0F172A]">
-            {isId ? 'Analitik Pengiriman Global' : 'Shipments Analytics'}
-          </h2>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 mb-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <BarChart3 className="w-4 h-4 text-[#072D59] shrink-0" />
+            <h2 className="text-[13.5px] sm:text-[14px] font-bold text-[#0F172A] truncate">
+              {isId ? 'Analitik Pengiriman Global' : 'Shipments Analytics'}
+            </h2>
+          </div>
+
+          <div className="flex sm:hidden items-center gap-1.5 text-[11.5px] text-[#64748B] tabular-nums shrink-0">
+            <span>
+              {isId ? 'Puncak' : 'Peak'}{' '}
+              <strong className="text-[#0F172A]">{dailyAnalytics.peak}%</strong>
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              {isId ? 'Rata2' : 'Avg'}{' '}
+              <strong className="text-[#0F172A]">{dailyAnalytics.avg}%</strong>
+            </span>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-4">
-          <div className="inline-flex items-center bg-[#F4F7FB] p-0.5 rounded-lg border border-[#E2E8F0]">
+        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5 sm:gap-4">
+          <div className="grid grid-cols-3 sm:inline-flex items-center bg-[#F4F7FB] p-0.5 rounded-lg border border-[#E2E8F0] w-full sm:w-auto">
             <button
               type="button"
               onClick={() => setChartMode('daily_mode')}
-              className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap ${
+              className={`px-2 sm:px-2.5 py-1 text-[10.5px] sm:text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap text-center truncate ${
                 chartMode === 'daily_mode'
                   ? 'bg-[#072D59] text-white'
                   : 'text-[#64748B] hover:text-[#072D59]'
@@ -288,7 +302,7 @@ export const ShipmentsAnalyticsChart: React.FC<ShipmentsAnalyticsChartProps> = (
             <button
               type="button"
               onClick={() => setChartMode('by_status')}
-              className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap ${
+              className={`px-2 sm:px-2.5 py-1 text-[10.5px] sm:text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap text-center truncate ${
                 chartMode === 'by_status'
                   ? 'bg-[#072D59] text-white'
                   : 'text-[#64748B] hover:text-[#072D59]'
@@ -299,7 +313,7 @@ export const ShipmentsAnalyticsChart: React.FC<ShipmentsAnalyticsChartProps> = (
             <button
               type="button"
               onClick={() => setChartMode('by_carrier')}
-              className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap ${
+              className={`px-2 sm:px-2.5 py-1 text-[10.5px] sm:text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap text-center truncate ${
                 chartMode === 'by_carrier'
                   ? 'bg-[#072D59] text-white'
                   : 'text-[#64748B] hover:text-[#072D59]'
@@ -309,7 +323,7 @@ export const ShipmentsAnalyticsChart: React.FC<ShipmentsAnalyticsChartProps> = (
             </button>
           </div>
 
-          <div className="flex items-center gap-2 text-[12.5px] text-[#64748B] tabular-nums">
+          <div className="hidden sm:flex items-center gap-2 text-[12.5px] text-[#64748B] tabular-nums">
             <span>
               {isId ? 'Puncak' : 'Peak'}{' '}
               <strong className="text-[#0F172A]">{dailyAnalytics.peak}%</strong>

@@ -38,34 +38,36 @@ export const LanguageSwitcher: React.FC<{
     <div
       role="group"
       aria-label="Language switcher"
-      className="inline-flex items-center bg-[#F4F7FB] border border-[#DCE4F0] rounded-lg p-0.5 text-[11.5px] font-bold select-none shadow-2xs"
+      className="inline-flex items-center bg-[#F4F7FB] border border-[#DCE4F0] rounded-lg p-0.5 text-[11px] sm:text-[11.5px] font-bold select-none shadow-2xs shrink-0"
     >
       <button
         type="button"
         data-testid="lang-switch-id"
         onClick={() => onChange('id')}
-        className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1 transition-all cursor-pointer ${
+        className={`px-2 sm:px-2.5 py-1 rounded-md inline-flex items-center gap-1 transition-all cursor-pointer ${
           lang === 'id'
             ? 'bg-[#072D59] text-white shadow-2xs'
             : 'text-[#475569] hover:text-[#072D59]'
         }`}
         title="Bahasa Indonesia"
       >
-        <Globe className="w-3 h-3" />
-        <span>ID · Indonesia</span>
+        <Globe className="w-3 h-3 shrink-0" />
+        <span>ID</span>
+        <span className="hidden sm:inline">· Indonesia</span>
       </button>
       <button
         type="button"
         data-testid="lang-switch-en"
         onClick={() => onChange('en')}
-        className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1 transition-all cursor-pointer ${
+        className={`px-2 sm:px-2.5 py-1 rounded-md inline-flex items-center gap-1 transition-all cursor-pointer ${
           lang === 'en'
             ? 'bg-[#072D59] text-white shadow-2xs'
             : 'text-[#475569] hover:text-[#072D59]'
         }`}
         title="English"
       >
-        <span>EN · English</span>
+        <span>EN</span>
+        <span className="hidden sm:inline">· English</span>
       </button>
     </div>
   );
@@ -398,35 +400,39 @@ export const KpiStatCard: React.FC<{
             }
           : undefined
       }
-      className={`bg-white border border-[#E2E8F0] rounded-2xl px-4 py-3.5 transition-all shadow-2xs ${
+      className={`bg-white border border-[#E2E8F0] rounded-2xl p-3 sm:px-4 sm:py-3.5 transition-all shadow-2xs min-w-0 overflow-hidden ${
         onClick ? 'cursor-pointer hover:border-[#072D59]/40 hover:shadow-sm' : ''
       }`}
     >
       {/* Top row: Progress bar + Percentage with bottom hairline divider like Yuke.inc */}
-      <div className="flex items-center gap-2.5 pb-2.5 mb-2.5 border-b border-[#F1F5F9]">
+      <div className="flex items-center gap-2 pb-2 sm:pb-2.5 mb-2 sm:mb-2.5 border-b border-[#F1F5F9]">
         <div className="flex-1 h-1.5 bg-[#EDF2F7] rounded-full overflow-hidden">
           <div
             className="h-full rounded-full transition-all duration-300"
             style={{ width: `${clampedPct}%`, backgroundColor: barColorHex }}
           />
         </div>
-        <span className="text-[12px] font-semibold text-[#334155] tabular-nums shrink-0">
+        <span className="text-[11.5px] sm:text-[12px] font-semibold text-[#334155] tabular-nums shrink-0">
           {Math.round(percentage)}%
         </span>
       </div>
 
       {/* Middle row: Icon + Label */}
-      <div className="flex items-center gap-2 mb-1.5">
+      <div className="flex items-center gap-1.5 sm:gap-2 mb-1.5 min-w-0">
         <span className="text-[#475569] shrink-0">{icon}</span>
-        <span className="text-[12.5px] font-medium text-[#334155] truncate">{label}</span>
+        <span className="text-[11.5px] sm:text-[12.5px] font-medium text-[#334155] truncate" title={label}>
+          {label}
+        </span>
       </div>
 
-      {/* Bottom row: Large value + muted unit */}
-      <div className="flex items-baseline gap-1.5">
-        <span className="text-[22px] font-bold text-[#0F172A] tabular-nums tracking-tight leading-none">
+      {/* Bottom row: Large value + muted unit (wraps gracefully on narrow mobile cards without clipping) */}
+      <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 min-w-0">
+        <span className="text-[19px] sm:text-[22px] font-bold text-[#0F172A] tabular-nums tracking-tight leading-none shrink-0">
           {primaryValue}
         </span>
-        <span className="text-[16px] font-normal text-[#64748B] leading-none">{unitLabel}</span>
+        <span className="text-[13px] sm:text-[15.5px] font-normal text-[#64748B] leading-tight truncate">
+          {unitLabel}
+        </span>
       </div>
 
       {subtitleNote && (
