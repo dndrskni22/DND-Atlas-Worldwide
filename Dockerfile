@@ -17,12 +17,16 @@ COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 WORKDIR /var/www/html
 
-COPY package.json ./
-RUN npm install
+COPY composer.json composer.lock ./
+RUN composer install --no-dev --no-scripts --optimize-autoloader
+
+COPY package.json package-lock.json ./
+RUN npm ci
 
 COPY . .
-RUN npm run build
+RUN composer dump-autoload --optimize \
+  && npm run build
 
 EXPOSE 3000 8000
 
-CMD ["npm", "run", "start"]
+CMD ["sh", "-c", "php artisan key:generate --force && php artisan serve --host=0.0.0.0 --port=3000"]

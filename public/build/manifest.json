@@ -1,0 +1,42 @@
+{
+  "src/assets/images/login_hero_terminal_1794057885520.jpg": {
+    "file": "assets/login_hero_terminal_1794057885520-COjaWzxy.jpg",
+    "src": "src/assets/images/login_hero_terminal_1794057885520.jpg"
+  },
+  "src/assets/images/vehicle_air_plane_1794057885938.jpg": {
+    "file": "assets/vehicle_air_plane_1794057885938-B8E0_dNg.jpg",
+    "src": "src/assets/images/vehicle_air_plane_1794057885938.jpg"
+  },
+  "src/assets/images/vehicle_road_truck_1794057882262.jpg": {
+    "file": "assets/vehicle_road_truck_1794057882262-BJMo1DKS.jpg",
+    "src": "src/assets/images/vehicle_road_truck_1794057882262.jpg"
+  },
+  "src/assets/images/vehicle_sea_ship_1794057883264.jpg": {
+    "file": "assets/vehicle_sea_ship_1794057883264-DwPU1Qns.jpg",
+    "src": "src/assets/images/vehicle_sea_ship_1794057883264.jpg"
+  },
+  "src/index.css": {
+    "file": "assets/index-BozTue39.css",
+    "name": "index",
+    "names": [
+      "index.css"
+    ],
+    "src": "src/index.css",
+    "isEntry": true
+  },
+  "src/main.tsx": {
+    "file": "assets/main-BFAOocPg.js",
+    "name": "main",
+    "src": "src/main.tsx",
+    "isEntry": true,
+    "css": [
+      "assets/index-BozTue39.css"
+    ],
+    "assets": [
+      "assets/vehicle_sea_ship_1794057883264-DwPU1Qns.jpg",
+      "assets/vehicle_air_plane_1794057885938-B8E0_dNg.jpg",
+      "assets/vehicle_road_truck_1794057882262-BJMo1DKS.jpg",
+      "assets/login_hero_terminal_1794057885520-COjaWzxy.jpg"
+    ]
+  }
+}

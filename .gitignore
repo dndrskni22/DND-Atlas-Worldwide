@@ -6,3 +6,4 @@ vendor/
 public/assets/aistudio/
 *.log
 .DS_Store
+.phpunit.result.cache
