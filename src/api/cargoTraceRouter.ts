@@ -769,16 +769,6 @@ export function createCargoTraceApiRouter() {
     res.status(200).json({ data: auditLogs });
   });
 
-  // Downloadable MySQL 8.0 Schema & Seed SQL dump for VPS deployment (Brief Slide 11 & 14)
-  router.get('/database/sql-dump', (_req: Request, res: Response) => {
-    const baseDir = path.resolve(process.cwd(), 'database');
-    const sqlPath = path.resolve(baseDir, 'mysql_schema_and_seed.sql');
-    if (!sqlPath.startsWith(baseDir + path.sep)) {
-      res.status(403).json({ error: 'Forbidden', message: 'Invalid file path.' });
-      return;
-    }
-    res.download(sqlPath, 'cargotrace_mysql_schema_and_seed.sql');
-  });
 
   // Safe JSON error handler that never leaks stack traces (Brief Slide 13)
   router.use((_err: unknown, _req: Request, res: Response, _next: NextFunction) => {
