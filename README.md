@@ -106,6 +106,10 @@ Authentication is handled via the dedicated **Sign In Page**. To inspect Role-Ba
 
 ## 5. VPS Setup & MySQL 8.0 Deployment Instructions
 
+The live demo runs on a VPS behind nginx on port 80, proxied to the
+application server on port 3100 (`dnd-atlas.service`).
+Live link: http://16.16.196.20/
+
 ### Option A: Native Laravel 12 + MySQL 8.0 on Ubuntu VPS
 1. **Create the MySQL 8.0 database and import schema + seed data**:
    ```bash
