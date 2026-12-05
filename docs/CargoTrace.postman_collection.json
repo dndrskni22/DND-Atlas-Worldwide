@@ -286,6 +286,69 @@
           }
         }
       ]
+    },
+    {
+      "name": "6. Notifications, Audit Logs & Telemetry",
+      "item": [
+        {
+          "name": "GET /api/notifications",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }, { "key": "Authorization", "value": "Bearer {{auth_token}}" }],
+            "url": "{{base_url}}/notifications"
+          }
+        },
+        {
+          "name": "PATCH /api/notifications/{id} (Mark Read)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Accept", "value": "application/json" }, { "key": "Authorization", "value": "Bearer {{auth_token}}" }],
+            "url": "{{base_url}}/notifications/1"
+          }
+        },
+        {
+          "name": "POST /api/notifications/mark-all-read",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }, { "key": "Authorization", "value": "Bearer {{auth_token}}" }],
+            "url": "{{base_url}}/notifications/mark-all-read"
+          }
+        },
+        {
+          "name": "GET /api/audit-logs (Admin Only)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }, { "key": "Authorization", "value": "Bearer {{auth_token}}" }],
+            "url": "{{base_url}}/audit-logs"
+          }
+        },
+        {
+          "name": "GET /api/telemetry/weather?location_id=1",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }, { "key": "Authorization", "value": "Bearer {{auth_token}}" }],
+            "url": {
+              "raw": "{{base_url}}/telemetry/weather?location_id=1",
+              "host": ["{{base_url}}"],
+              "path": ["telemetry", "weather"],
+              "query": [{ "key": "location_id", "value": "1" }]
+            }
+          }
+        },
+        {
+          "name": "GET /api/telemetry/geocode?q=Singapore",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }, { "key": "Authorization", "value": "Bearer {{auth_token}}" }],
+            "url": {
+              "raw": "{{base_url}}/telemetry/geocode?q=Singapore",
+              "host": ["{{base_url}}"],
+              "path": ["telemetry", "geocode"],
+              "query": [{ "key": "q", "value": "Singapore" }]
+            }
+          }
+        }
+      ]
     }
   ]
 }
