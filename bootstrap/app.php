@@ -13,7 +13,10 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->statefulApi();
+        // No statefulApi(): this API authenticates with Sanctum Bearer tokens
+        // (see src/services/apiClient.ts), not session cookies. statefulApi()
+        // made same-origin browser requests CSRF-checked, so POST /api/login
+        // from the SPA returned 419 while curl (no session cookie) got 200.
         $middleware->alias([
             'auth' => Authenticate::class,
             'role' => EnsureRolePermission::class,
