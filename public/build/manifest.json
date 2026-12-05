@@ -16,7 +16,7 @@
     "src": "src/assets/images/vehicle_sea_ship_1794057883264.jpg"
   },
   "src/index.css": {
-    "file": "assets/index-BozTue39.css",
+    "file": "assets/index-of8fgNFi.css",
     "name": "index",
     "names": [
       "index.css"
@@ -25,12 +25,12 @@
     "isEntry": true
   },
   "src/main.tsx": {
-    "file": "assets/main-BFAOocPg.js",
+    "file": "assets/main-Cc93IuOA.js",
     "name": "main",
     "src": "src/main.tsx",
     "isEntry": true,
     "css": [
-      "assets/index-BozTue39.css"
+      "assets/index-of8fgNFi.css"
     ],
     "assets": [
       "assets/vehicle_sea_ship_1794057883264-DwPU1Qns.jpg",

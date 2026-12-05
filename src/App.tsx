@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AuditLogEntry,
   Carrier,
@@ -23,18 +23,7 @@ import {
   UserRole,
   WeatherSnapshot,
 } from './types/cargotrace';
-import {
-  ALL_SEED_SHIPMENTS,
-  INITIAL_GROUP_SETTINGS,
-  SEED_AUDIT_LOGS,
-  SEED_CARRIERS,
-  SEED_EXCEPTIONS,
-  SEED_LOCATIONS,
-  SEED_NOTIFICATIONS,
-  SEED_SHIPMENT_ITEMS,
-  SEED_TRACKING_EVENTS,
-  SEED_USERS,
-} from './data/seedCargoTrace';
+import { INITIAL_GROUP_SETTINGS, SEED_USERS } from './data/seedCargoTrace';
 import {
   AuthPolicyService,
   EtaService,
@@ -49,6 +38,26 @@ import {
   formatEnumLabel,
 } from './services/CargoTraceService';
 import { ExternalApiService } from './services/ExternalApiService';
+import {
+  ApiError,
+  addTrackingEvent as apiAddTrackingEvent,
+  createCarrier as apiCreateCarrier,
+  createLocation as apiCreateLocation,
+  createShipment as apiCreateShipment,
+  fetchAuditLogs as apiFetchAuditLogs,
+  fetchNotifications as apiFetchNotifications,
+  fetchShipmentDetail as apiFetchShipmentDetail,
+  getStoredAuth,
+  loadAllData,
+  logout as apiLogout,
+  markAllNotificationsRead as apiMarkAllNotificationsRead,
+  markNotificationRead as apiMarkNotificationRead,
+  reportException as apiReportException,
+  resolveException as apiResolveException,
+  setAuthToken as setApiAuthToken,
+  clearStoredAuth,
+  updateShipment as apiUpdateShipment,
+} from './services/apiClient';
 import {
   DndAtlasBrandMark,
   ExceptionStatusBadge,
@@ -161,15 +170,22 @@ export const App: React.FC = () => {
     saveLanguage(nextLang);
   };
 
+  // Demo users double as the name directory (login page + created_by/reported_by
+  // name lookups). Live rows come from the Laravel API below.
   const [users] = useState<User[]>(SEED_USERS);
-  const [currentUser, setCurrentUser] = useState<User>(SEED_USERS[1]); // Budiono Siregar (OPERATOR)
-  const [_authToken, setAuthToken] = useState<string | null>(null);
+  const [currentUser, setCurrentUser] = useState<User>(
+    () => getStoredAuth()?.user ?? SEED_USERS[1], // Budiono Siregar (OPERATOR)
+  );
+  const [authToken, setAuthToken] = useState<string | null>(
+    () => getStoredAuth()?.token ?? null,
+  );
 
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       if (params.get('autostart') === '1') return true;
       if (params.get('login') === '1') return false;
+      if (getStoredAuth()?.token) return true;
     }
     return false;
   });
@@ -179,16 +195,18 @@ export const App: React.FC = () => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Core Domain State
+  // Core Domain State — loaded from the Laravel API after login, never from seed.
   const [settings, setSettings] = useState<GroupConfigSettings>(INITIAL_GROUP_SETTINGS);
-  const [shipments, setShipments] = useState<Shipment[]>(ALL_SEED_SHIPMENTS);
-  const [shipmentItems] = useState<ShipmentItem[]>(SEED_SHIPMENT_ITEMS);
-  const [carriers, setCarriers] = useState<Carrier[]>(SEED_CARRIERS);
-  const [locations, setLocations] = useState<Location[]>(SEED_LOCATIONS);
-  const [trackingEvents, setTrackingEvents] = useState<TrackingEvent[]>(SEED_TRACKING_EVENTS);
-  const [exceptions, setExceptions] = useState<ShipmentException[]>(SEED_EXCEPTIONS);
-  const [notifications, setNotifications] = useState<NotificationItem[]>(SEED_NOTIFICATIONS);
-  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(SEED_AUDIT_LOGS);
+  const [shipments, setShipments] = useState<Shipment[]>([]);
+  const [shipmentItems, setShipmentItems] = useState<ShipmentItem[]>([]);
+  const [carriers, setCarriers] = useState<Carrier[]>([]);
+  const [locations, setLocations] = useState<Location[]>([]);
+  const [trackingEvents, setTrackingEvents] = useState<TrackingEvent[]>([]);
+  const [exceptions, setExceptions] = useState<ShipmentException[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [dataLoading, setDataLoading] = useState(false);
+  const [dataError, setDataError] = useState<string | null>(null);
 
   // Filters & Toolbar State
   const [scenarioGroupFilter, setScenarioGroupFilter] = useState<ScenarioGroupFilter>('ALL');
@@ -267,6 +285,68 @@ export const App: React.FC = () => {
     const id = setInterval(updateClock, 30000);
     return () => clearInterval(id);
   }, []);
+
+  // Live data from the Laravel API (Brief: Laravel 12 + MySQL backend).
+  // Runs once per login; every mutation below refreshes from the server too.
+  const usersById = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
+  const locationsById = useMemo(
+    () => new Map(locations.map((l) => [l.id, l])),
+    [locations],
+  );
+
+  const refreshNotificationsAndAudit = useCallback(async () => {
+    try {
+      const freshNotifications = await apiFetchNotifications(usersById);
+      setNotifications(freshNotifications);
+    } catch {
+      // Notifications are non-critical; keep the last known list.
+    }
+    if (currentUser.role === UserRole.ADMIN) {
+      try {
+        setAuditLogs(await apiFetchAuditLogs(usersById));
+      } catch {
+        // Same as above.
+      }
+    }
+  }, [currentUser.role, usersById]);
+
+  const loadLiveData = useCallback(async () => {
+    if (!authToken) return;
+    setApiAuthToken(authToken);
+    setDataLoading(true);
+    setDataError(null);
+    try {
+      const data = await loadAllData(currentUser, usersById);
+      setCarriers(data.carriers);
+      setLocations(data.locations);
+      setShipments(data.shipments);
+      setShipmentItems(data.shipmentItems);
+      setTrackingEvents(data.trackingEvents);
+      setExceptions(data.exceptions);
+      setNotifications(data.notifications);
+      setAuditLogs(data.auditLogs);
+      if (data.settings) setSettings(data.settings);
+    } catch (e) {
+      setDataError(
+        e instanceof ApiError
+          ? `API error (${e.status}): ${e.message}`
+          : 'Failed to load data from the API.',
+      );
+    } finally {
+      setDataLoading(false);
+    }
+  }, [authToken, currentUser, usersById]);
+
+  useEffect(() => {
+    if (isAuthenticated && authToken) {
+      void loadLiveData();
+    }
+  }, [isAuthenticated, authToken, loadLiveData]);
+
+  // Keep the API client token in sync when login/logout changes it.
+  useEffect(() => {
+    setApiAuthToken(authToken);
+  }, [authToken]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -593,7 +673,7 @@ export const App: React.FC = () => {
   }, [filteredShipments, locations, carriers, settings]);
 
   // Handlers for Creating Shipment, Adding Event, Reporting/Resolving Exception
-  const handleCreateInlineLocation = (payload: {
+  const handleCreateInlineLocation = async (payload: {
     code: string;
     name: string;
     city: string;
@@ -601,29 +681,35 @@ export const App: React.FC = () => {
     type: LocationType;
     latitude: number;
     longitude: number;
-  }): Location => {
-    const nextLocId =
-      locations.length > 0 ? Math.max(...locations.map((l) => l.id)) + 1 : 1;
-    const created: Location = {
-      id: nextLocId,
-      code: payload.code.toUpperCase(),
-      name: payload.name,
-      city: payload.city || payload.name,
-      country: payload.country || 'Indonesia',
-      type: payload.type,
-      latitude: Number(payload.latitude),
-      longitude: Number(payload.longitude),
-    };
-    setLocations((prev) => [created, ...prev]);
-    showToast(
-      isId
-        ? `Dermaga/Hub baru ${created.name} (${created.code}) berhasil ditambahkan.`
-        : `Added new hub ${created.name} (${created.code}).`
-    );
-    return created;
+  }): Promise<Location | null> => {
+    try {
+      const created = await apiCreateLocation({
+        code: payload.code.toUpperCase(),
+        name: payload.name,
+        city: payload.city || payload.name,
+        country: payload.country || 'Indonesia',
+        type: payload.type,
+        latitude: Number(payload.latitude),
+        longitude: Number(payload.longitude),
+      });
+      setLocations((prev) => [created, ...prev]);
+      showToast(
+        isId
+          ? `Dermaga/Hub baru ${created.name} (${created.code}) berhasil ditambahkan.`
+          : `Added new hub ${created.name} (${created.code}).`
+      );
+      return created;
+    } catch (e) {
+      showToast(
+        e instanceof ApiError
+          ? `Gagal menambahkan lokasi (${e.status}): ${e.message}`
+          : 'Gagal menambahkan lokasi.'
+      );
+      return null;
+    }
   };
 
-  const handleCreateShipment = (payload: {
+  const handleCreateShipment = async (payload: {
     mode: TransportMode;
     route_code?: string;
     customer_id: number;
@@ -673,94 +759,66 @@ export const App: React.FC = () => {
       return validation;
     }
 
-    const nextId = Math.max(...shipments.map((s) => s.id)) + 1;
-    const shipmentNumber = `DND-2026-000${nextId}`;
-    const nowIso = new Date().toISOString();
     const resolvedRouteCode =
       payload.route_code?.trim() ||
       (midpoint
         ? `RT-0${origin?.id || 1}${midpoint.id}${destination?.id || 2}-${origin?.code || 'ORIG'}-${midpoint.code}-${destination?.code || 'DEST'}`
         : `RT-0${origin?.id || 1}${destination?.id || 2}-${origin?.code || 'ORIG'}-${destination?.code || 'DEST'}`);
 
-    const newShipment: Shipment = {
-      id: nextId,
-      shipment_number: shipmentNumber,
-      route_code: resolvedRouteCode,
-      customer_id: payload.customer_id,
-      customer_name: customer?.company_name || 'PT Nusantara Retail',
-      carrier_id: payload.carrier_id,
-      mode: payload.mode,
-      vehicle_ref: payload.vehicle_ref,
-      origin_location_id: payload.origin_location_id,
-      midpoint_location_id: midpoint ? midpoint.id : null,
-      destination_location_id: payload.destination_location_id,
-      cargo_type: payload.cargo_type,
-      total_weight_kg: payload.total_weight_kg,
-      total_volume_cbm: payload.total_volume_cbm,
-      expected_departure: payload.expected_departure,
-      expected_arrival: payload.expected_arrival,
-      estimated_arrival: payload.expected_arrival,
-      actual_arrival: null,
-      status: ShipmentStatus.CREATED,
-      created_at: nowIso,
-      updated_at: nowIso,
-    };
-
-    setShipments((prev) => [newShipment, ...prev]);
-
-    // Record initial append-only tracking event
-    if (origin) {
-      const initEv: TrackingEvent = {
-        id: Date.now(),
-        shipment_id: nextId,
-        event_type: 'STATUS_CHANGE',
-        status_after: ShipmentStatus.CREATED,
-        event_timestamp: payload.expected_departure,
-        location_id: origin.id,
-        location_name: `${origin.name} (${origin.city})`,
-        latitude: origin.latitude,
-        longitude: origin.longitude,
-        description: midpoint
-          ? `Shipment ${shipmentNumber} registered (${payload.mode}) via ${carrier?.name} with transit midpoint at ${midpoint.name} (${midpoint.code}).`
-          : `Shipment ${shipmentNumber} registered (${payload.mode}) via ${carrier?.name}.`,
-        is_exception: false,
-        created_by_user_id: currentUser.id,
-        created_by_name: currentUser.name,
-      };
-      setTrackingEvents((prev) => [...prev, initEv]);
-    }
-
-    // Record Audit Log
-    setAuditLogs((prev) => [
-      {
-        id: Date.now() + 1,
-        actor_user_id: currentUser.id,
-        actor_name: currentUser.name,
-        actor_role: currentUser.role,
-        action: 'SHIPMENT_CREATED',
-        entity_type: 'Shipment',
-        entity_id: shipmentNumber,
-        summary: midpoint
-          ? `Created ${payload.mode} shipment ${shipmentNumber} (${origin?.code} → ${midpoint.code} → ${destination?.code}).`
-          : `Created ${payload.mode} shipment ${shipmentNumber} (${origin?.code} → ${destination?.code}).`,
-        old_values: null,
-        new_values: {
+    try {
+      const created = await apiCreateShipment(
+        {
           mode: payload.mode,
-          status: 'CREATED',
-          carrier: carrier?.code,
-          midpoint: midpoint?.code || null,
+          route_code: resolvedRouteCode,
+          customer_id: payload.customer_id,
+          carrier_id: payload.carrier_id,
+          origin_location_id: payload.origin_location_id,
+          midpoint_location_id: payload.midpoint_location_id ?? null,
+          destination_location_id: payload.destination_location_id,
+          vehicle_ref: payload.vehicle_ref,
+          cargo_type: payload.cargo_type,
+          total_weight_kg: payload.total_weight_kg,
+          total_volume_cbm: payload.total_volume_cbm,
+          expected_departure: payload.expected_departure,
+          expected_arrival: payload.expected_arrival,
         },
-        created_at: nowIso,
-      },
-      ...prev,
-    ]);
-
-    showToast(`Shipment ${shipmentNumber} created in CREATED status.`);
-    setSelectedShipment(newShipment);
-    return validation;
+        locationsById,
+        usersById,
+      );
+      // The server appends the initial STATUS_CHANGE event and the audit row;
+      // pull the full detail so the timeline reflects the persisted row.
+      const detail = await apiFetchShipmentDetail(created.id, locationsById, usersById);
+      setShipments((prev) => [detail.shipment, ...prev]);
+      setShipmentItems((prev) => [...detail.items, ...prev]);
+      setTrackingEvents((prev) => [...detail.trackingEvents, ...prev]);
+      setSelectedShipment(detail.shipment);
+      void refreshNotificationsAndAudit();
+      showToast(`Shipment ${detail.shipment.shipment_number} created in CREATED status.`);
+      return {
+        valid: true,
+        status_code: 200 as const,
+        message: 'Shipment created.',
+        errors: {},
+      };
+    } catch (e) {
+      if (e instanceof ApiError) {
+        return {
+          valid: false,
+          status_code: e.status === 403 ? (403 as const) : (422 as const),
+          message: e.message,
+          errors: e.errors ?? {},
+        };
+      }
+      return {
+        valid: false,
+        status_code: 422 as const,
+        message: 'Failed to create shipment.',
+        errors: {},
+      };
+    }
   };
 
-  const handleAddTrackingEvent = (payload: {
+  const handleAddTrackingEvent = async (payload: {
     shipment_id: number;
     event_type: ModeEventType;
     status_after: ShipmentStatus | null;
@@ -792,85 +850,64 @@ export const App: React.FC = () => {
       return { valid: false, message: validation.message };
     }
 
-    const newEvent: TrackingEvent = {
-      id: Date.now(),
-      shipment_id: payload.shipment_id,
-      event_type: payload.event_type,
-      status_after: payload.status_after,
-      event_timestamp: payload.event_timestamp,
-      location_id: payload.location_id,
-      location_name: payload.location_name,
-      latitude: payload.latitude,
-      longitude: payload.longitude,
-      description: payload.description,
-      is_exception: payload.event_type === 'EXCEPTION_REPORTED',
-      created_by_user_id: currentUser.id,
-      created_by_name: currentUser.name,
-    };
-
-    setTrackingEvents((prev) => [...prev, newEvent]);
-
-    const nextStatus = payload.status_after || targetShipment.status;
-    const nextEta = payload.revised_eta || targetShipment.estimated_arrival;
-
-    const updatedShipment: Shipment = {
-      ...targetShipment,
-      status: nextStatus,
-      estimated_arrival: nextEta,
-      actual_arrival:
-        nextStatus === ShipmentStatus.DELIVERED ? payload.event_timestamp : targetShipment.actual_arrival,
-      updated_at: new Date().toISOString(),
-    };
-
-    setShipments((prev) =>
-      prev.map((s) => (s.id === updatedShipment.id ? updatedShipment : s))
-    );
-    setSelectedShipment(updatedShipment);
-
-    // Check if status changed or delay detected -> generate in-app notification
-    if (payload.status_after && payload.status_after !== targetShipment.status) {
-      setNotifications((prev) => [
+    try {
+      await apiAddTrackingEvent(
+        payload.shipment_id,
         {
-          id: Date.now() + 2,
-          user_id: targetShipment.customer_id,
-          shipment_id: targetShipment.id,
-          shipment_number: targetShipment.shipment_number,
-          type: 'STATUS_CHANGED',
-          title: `Status Updated: ${targetShipment.shipment_number} → ${payload.status_after}`,
-          message: `${payload.description} (${payload.location_name})`,
-          is_read: false,
-          created_at: new Date().toISOString(),
+          event_type: payload.event_type,
+          status_after: payload.status_after,
+          event_timestamp: payload.event_timestamp,
+          location_id: payload.location_id,
+          location_name: payload.location_name,
+          latitude: payload.latitude,
+          longitude: payload.longitude,
+          description: payload.description,
         },
-        ...prev,
-      ]);
+        usersById,
+      );
+      // A revised ETA is a shipment update, not part of the event itself.
+      if (payload.revised_eta && payload.revised_eta !== targetShipment.estimated_arrival) {
+        await apiUpdateShipment(
+          payload.shipment_id,
+          { estimated_arrival: payload.revised_eta },
+          locationsById,
+          usersById,
+        );
+      }
+      // Refresh the shipment from the server: status, ETA and timeline are
+      // all server-computed now (status transition, actual_arrival, audit).
+      const detail = await apiFetchShipmentDetail(
+        payload.shipment_id,
+        locationsById,
+        usersById,
+      );
+      setShipments((prev) =>
+        prev.map((s) => (s.id === detail.shipment.id ? detail.shipment : s)),
+      );
+      setShipmentItems((prev) => {
+        const others = prev.filter((i) => i.shipment_id !== detail.shipment.id);
+        return [...detail.items, ...others];
+      });
+      setTrackingEvents((prev) => {
+        const others = prev.filter((e) => e.shipment_id !== detail.shipment.id);
+        return [...detail.trackingEvents, ...others];
+      });
+      setSelectedShipment(detail.shipment);
+      void refreshNotificationsAndAudit();
+      return {
+        valid: true,
+        message: `Event ${payload.event_type} appended to ${targetShipment.shipment_number} timeline.`,
+      };
+    } catch (e) {
+      return {
+        valid: false,
+        message:
+          e instanceof ApiError ? e.message : 'Failed to add tracking event.',
+      };
     }
-
-    setAuditLogs((prev) => [
-      {
-        id: Date.now() + 3,
-        actor_user_id: currentUser.id,
-        actor_name: currentUser.name,
-        actor_role: currentUser.role,
-        action: 'TRACKING_EVENT_ADDED',
-        entity_type: 'TrackingEvent',
-        entity_id: targetShipment.shipment_number,
-        summary: `Added ${payload.event_type} event on ${targetShipment.shipment_number}${
-          payload.status_after ? ` (Status → ${payload.status_after})` : ''
-        }.`,
-        old_values: { status: targetShipment.status },
-        new_values: { status: nextStatus, event_type: payload.event_type },
-        created_at: new Date().toISOString(),
-      },
-      ...prev,
-    ]);
-
-    return {
-      valid: true,
-      message: `Event ${payload.event_type} appended to ${targetShipment.shipment_number} timeline.`,
-    };
   };
 
-  const handleReportException = (payload: {
+  const handleReportException = async (payload: {
     shipment_id: number;
     exception_type: ExceptionType;
     severity: SeverityLevel;
@@ -881,119 +918,74 @@ export const App: React.FC = () => {
     const target = shipments.find((s) => s.id === payload.shipment_id);
     if (!target) return { valid: false, message: 'Shipment not found.' };
 
-    const nowIso = new Date().toISOString();
-    const newExc: ShipmentException = {
-      id: Date.now(),
-      shipment_id: target.id,
-      shipment_number: target.shipment_number,
-      exception_type: payload.exception_type,
-      severity: payload.severity,
-      status: ExceptionStatus.OPEN,
-      title: payload.title,
-      description: payload.description,
-      resolution_notes: null,
-      detected_at: nowIso,
-      resolved_at: null,
-      reported_by_user_id: currentUser.id,
-      reported_by_name: currentUser.name,
-    };
-
-    setExceptions((prev) => [newExc, ...prev]);
-
-    // Push estimated_arrival forward by delay_hours_added
-    const currentEtaMs = new Date(target.estimated_arrival).getTime();
-    const revisedEtaIso = new Date(
-      currentEtaMs + payload.delay_hours_added * 3600000
-    ).toISOString();
-
-    const updatedShipment: Shipment = {
-      ...target,
-      estimated_arrival: revisedEtaIso,
-      updated_at: nowIso,
-    };
-
-    setShipments((prev) =>
-      prev.map((s) => (s.id === target.id ? updatedShipment : s))
-    );
-    setSelectedShipment(updatedShipment);
-
-    setNotifications((prev) => [
-      {
-        id: Date.now() + 5,
-        user_id: target.customer_id,
-        shipment_id: target.id,
-        shipment_number: target.shipment_number,
-        type: 'EXCEPTION_OPENED',
-        title: `Exception Opened: ${payload.exception_type} on ${target.shipment_number}`,
-        message: `${payload.title} (+${payload.delay_hours_added}h ETA impact).`,
-        is_read: false,
-        created_at: nowIso,
-      },
-      ...prev,
-    ]);
-
-    setAuditLogs((prev) => [
-      {
-        id: Date.now() + 6,
-        actor_user_id: currentUser.id,
-        actor_name: currentUser.name,
-        actor_role: currentUser.role,
-        action: 'EXCEPTION_OPENED',
-        entity_type: 'ShipmentException',
-        entity_id: target.shipment_number,
-        summary: `Opened ${payload.severity} ${payload.exception_type} on ${target.shipment_number}.`,
-        old_values: { estimated_arrival: target.estimated_arrival },
-        new_values: {
+    try {
+      const created = await apiReportException(
+        payload.shipment_id,
+        {
           exception_type: payload.exception_type,
-          estimated_arrival: revisedEtaIso,
+          severity: payload.severity,
+          title: payload.title,
+          description: payload.description,
         },
-        created_at: nowIso,
-      },
-      ...prev,
-    ]);
-
-    return {
-      valid: true,
-      message: `Exception ${payload.exception_type} opened and ETA revised (+${payload.delay_hours_added}h).`,
-    };
+        usersById,
+      );
+      // Push estimated_arrival forward by delay_hours_added (server-side the
+      // exception itself does not move the ETA).
+      const currentEtaMs = new Date(target.estimated_arrival).getTime();
+      const revisedEtaIso = new Date(
+        currentEtaMs + payload.delay_hours_added * 3600000,
+      ).toISOString();
+      await apiUpdateShipment(
+        payload.shipment_id,
+        { estimated_arrival: revisedEtaIso },
+        locationsById,
+        usersById,
+      );
+      const detail = await apiFetchShipmentDetail(
+        payload.shipment_id,
+        locationsById,
+        usersById,
+      );
+      setShipments((prev) =>
+        prev.map((s) => (s.id === detail.shipment.id ? detail.shipment : s)),
+      );
+      setExceptions((prev) => {
+        const others = prev.filter((e) => e.shipment_id !== detail.shipment.id);
+        return [...detail.exceptions, ...others];
+      });
+      setSelectedShipment(detail.shipment);
+      void refreshNotificationsAndAudit();
+      return {
+        valid: true,
+        message: `Exception ${created.exception_type} opened and ETA revised (+${payload.delay_hours_added}h).`,
+      };
+    } catch (e) {
+      return {
+        valid: false,
+        message:
+          e instanceof ApiError ? e.message : 'Failed to report exception.',
+      };
+    }
   };
 
-  const handleResolveException = (exceptionId: number, notes: string) => {
+  const handleResolveException = async (exceptionId: number, notes: string) => {
     const targetExc = exceptions.find((e) => e.id === exceptionId);
     if (!targetExc) return;
 
-    const nowIso = new Date().toISOString();
-    setExceptions((prev) =>
-      prev.map((ex) =>
-        ex.id === exceptionId
-          ? {
-              ...ex,
-              status: ExceptionStatus.RESOLVED,
-              resolution_notes: notes,
-              resolved_at: nowIso,
-            }
-          : ex
-      )
-    );
-
-    setAuditLogs((prev) => [
-      {
-        id: Date.now(),
-        actor_user_id: currentUser.id,
-        actor_name: currentUser.name,
-        actor_role: currentUser.role,
-        action: 'EXCEPTION_RESOLVED',
-        entity_type: 'ShipmentException',
-        entity_id: targetExc.shipment_number,
-        summary: `Resolved ${targetExc.exception_type} on ${targetExc.shipment_number}.`,
-        old_values: { status: targetExc.status },
-        new_values: { status: 'RESOLVED', resolution_notes: notes },
-        created_at: nowIso,
-      },
-      ...prev,
-    ]);
-
-    showToast(`Exception on ${targetExc.shipment_number} marked as RESOLVED.`);
+    try {
+      const updated = await apiResolveException(exceptionId, notes, usersById);
+      setExceptions((prev) =>
+        prev.map((ex) => (ex.id === exceptionId ? updated : ex)),
+      );
+      void refreshNotificationsAndAudit();
+      showToast(`Exception on ${targetExc.shipment_number} marked as RESOLVED.`);
+    } catch (e) {
+      showToast(
+        e instanceof ApiError
+          ? `Gagal menyelesaikan kendala (${e.status}): ${e.message}`
+          : 'Gagal menyelesaikan kendala.',
+      );
+    }
   };
 
   // Export CSV handler for Popular Routes / Filtered Shipments
@@ -1070,10 +1062,22 @@ export const App: React.FC = () => {
   );
 
   const handleSignOut = () => {
+    void apiLogout();
+    clearStoredAuth();
     setAuthToken(null);
     setSelectedShipment(null);
     setIsNewShipmentOpen(false);
     setIsAuthenticated(false);
+    // Drop live rows so the next login never sees a previous user's data.
+    setShipments([]);
+    setShipmentItems([]);
+    setCarriers([]);
+    setLocations([]);
+    setTrackingEvents([]);
+    setExceptions([]);
+    setNotifications([]);
+    setAuditLogs([]);
+    setDataError(null);
   };
 
   if (!isAuthenticated) {
@@ -1535,6 +1539,16 @@ export const App: React.FC = () => {
 
         {/* PAGE VIEWPORT */}
         <main className="flex-1 p-3 sm:p-5 space-y-4 overflow-y-auto">
+          {isAuthenticated && dataLoading && shipments.length === 0 && (
+            <div className="px-4 py-2.5 rounded-xl bg-[#DBF2FC]/60 border border-[#BFE3F7] text-[12.5px] font-medium text-[#072D59]">
+              {isId ? 'Memuat data dari server…' : 'Loading data from the server…'}
+            </div>
+          )}
+          {isAuthenticated && dataError && (
+            <div className="px-4 py-2.5 rounded-xl bg-[#FFF0F3] border border-[#FD6E88] text-[12.5px] font-medium text-[#9F1D35]">
+              {dataError}
+            </div>
+          )}
           {/* ===================================================================
               SECTION 1: LOGISTICS OVERVIEW DASHBOARD (Yuke.inc Reference Layout)
           =================================================================== */}
@@ -1842,7 +1856,7 @@ export const App: React.FC = () => {
               {/* QUICK CHECKPOINT / TITIK PANTAU CREATOR CARD */}
               {canMutate && showQuickCheckpointForm && (
                 <form
-                  onSubmit={(e) => {
+                  onSubmit={async (e) => {
                     e.preventDefault();
                     const targetSh = shipments.find((s) => s.id === Number(cpShipmentId));
                     if (!targetSh) return;
@@ -1857,7 +1871,7 @@ export const App: React.FC = () => {
                       const cleanCity = cpCustomLocCity.trim() || 'Transit Hub';
                       resolvedLocName = `${cleanName} (${cleanCity})`;
                       if (cpSaveAsHub) {
-                        const createdLoc = handleCreateInlineLocation({
+                        const createdLoc = await handleCreateInlineLocation({
                           code: cleanCity.slice(0, 5).toUpperCase().replace(/[^A-Z0-9]/g, '') || 'CPHUB',
                           name: cleanName,
                           city: cleanCity,
@@ -1871,6 +1885,7 @@ export const App: React.FC = () => {
                           latitude: resolvedLat,
                           longitude: resolvedLng,
                         });
+                        if (!createdLoc) return;
                         resolvedLocId = createdLoc.id;
                       } else {
                         resolvedLocId = null;
@@ -1886,7 +1901,7 @@ export const App: React.FC = () => {
                     }
 
                     const isoTs = cpTimestamp.endsWith('Z') ? cpTimestamp : `${cpTimestamp}:00Z`;
-                    const res = handleAddTrackingEvent({
+                    const res = await handleAddTrackingEvent({
                       shipment_id: targetSh.id,
                       event_type: cpEventType,
                       status_after: cpStatusAfter ? (cpStatusAfter as ShipmentStatus) : null,
@@ -3319,11 +3334,16 @@ export const App: React.FC = () => {
                 </div>
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={async () => {
                     setNotifications((prev) =>
                       prev.map((n) => ({ ...n, is_read: true }))
-                    )
-                  }
+                    );
+                    try {
+                      await apiMarkAllNotificationsRead();
+                    } catch {
+                      void refreshNotificationsAndAudit();
+                    }
+                  }}
                   className="px-3 py-1.5 rounded-lg border border-[#E3E9F3] bg-white text-[12px] font-semibold text-[#072D59] hover:bg-[#DBF2FC]/40"
                 >
                   {isId ? 'Tandai Semua Dibaca' : 'Mark All as Read'}
@@ -3346,6 +3366,9 @@ export const App: React.FC = () => {
                             item.id === n.id ? { ...item, is_read: true } : item
                           )
                         );
+                        void apiMarkNotificationRead(n.id).catch(() => {
+                          void refreshNotificationsAndAudit();
+                        });
                         const sh = shipments.find((s) => s.id === n.shipment_id);
                         if (sh) setSelectedShipment(sh);
                       }}
@@ -3643,27 +3666,33 @@ export const App: React.FC = () => {
               </div>
 
               <form
-                onSubmit={(e) => {
+                onSubmit={async (e) => {
                   e.preventDefault();
                   if (!newCarrierCode || !newCarrierName) return;
-                  const created: Carrier = {
-                    id: carriers.length + 1,
-                    code: newCarrierCode.toUpperCase(),
-                    name: newCarrierName,
-                    mode: newCarrierMode,
-                    contact_email: `ops@${newCarrierCode.toLowerCase()}.example`,
-                    fleet_summary: newCarrierFleet || 'Dedicated Multimodal Fleet',
-                    active: true,
-                  };
-                  setCarriers((prev) => [...prev, created]);
-                  setNewCarrierCode('');
-                  setNewCarrierName('');
-                  setNewCarrierFleet('');
-                  showToast(
-                    isId
-                      ? `Berhasil mendaftarkan maskapai ${created.mode} ${created.name}.`
-                      : `Registered ${created.mode} carrier ${created.name}.`
-                  );
+                  try {
+                    const created = await apiCreateCarrier({
+                      code: newCarrierCode.toUpperCase(),
+                      name: newCarrierName,
+                      mode: newCarrierMode,
+                      contact_email: `ops@${newCarrierCode.toLowerCase()}.example`,
+                      fleet_summary: newCarrierFleet || 'Dedicated Multimodal Fleet',
+                    });
+                    setCarriers((prev) => [...prev, created]);
+                    setNewCarrierCode('');
+                    setNewCarrierName('');
+                    setNewCarrierFleet('');
+                    showToast(
+                      isId
+                        ? `Berhasil mendaftarkan maskapai ${created.mode} ${created.name}.`
+                        : `Registered ${created.mode} carrier ${created.name}.`
+                    );
+                  } catch (err) {
+                    showToast(
+                      err instanceof ApiError
+                        ? `Gagal mendaftarkan maskapai (${err.status}): ${err.message}`
+                        : 'Gagal mendaftarkan maskapai.'
+                    );
+                  }
                 }}
                 className="bg-white border border-[#E3E9F3] rounded-xl p-4 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end text-[12.5px]"
               >
@@ -3767,51 +3796,39 @@ export const App: React.FC = () => {
                       : 'Register new Seaports/Piers, Cargo Airports, and Road Depots with automatic Latitude & Longitude coordinate lookup for routes and checkpoints'}
                   </p>
                 </div>
-                {locations.length < SEED_LOCATIONS.length && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLocations(SEED_LOCATIONS);
-                      showToast(
-                        isId
-                          ? 'Semua lokasi hub logistik dunia bawaan telah dipulihkan.'
-                          : 'Restored all default global logistics hubs.'
-                      );
-                    }}
-                    className="px-3 py-1.5 rounded-lg border border-[#CBD5E1] bg-white text-[12px] font-semibold text-[#072D59] hover:bg-[#F8FAFC] cursor-pointer"
-                  >
-                    {isId
-                      ? `Pulihkan Lokasi Bawaan (${SEED_LOCATIONS.length})`
-                      : `Restore Default Locations (${SEED_LOCATIONS.length})`}
-                  </button>
-                )}
               </div>
 
               <form
-                onSubmit={(e) => {
+                onSubmit={async (e) => {
                   e.preventDefault();
                   if (!newLocCode || !newLocName) return;
-                  const nextLocId =
-                    locations.length > 0 ? Math.max(...locations.map((l) => l.id)) + 1 : 1;
-                  const created: Location = {
-                    id: nextLocId,
-                    code: newLocCode.toUpperCase(),
-                    name: newLocName,
-                    city: newLocCity || newLocName,
-                    country: newLocCountry || 'Indonesia',
-                    type: newLocType,
-                    latitude: Number(newLocLat),
-                    longitude: Number(newLocLng),
-                  };
-                  setLocations((prev) => [created, ...prev]);
-                  setNewLocCode('');
-                  setNewLocName('');
-                  setNewLocCity('');
-                  showToast(
-                    isId
-                      ? `Berhasil menambahkan lokasi ${translateLocationType(created.type, lang)} ${created.name} (${created.code}).`
-                      : `Added ${formatEnumLabel(created.type)} location ${created.name} (${created.code}).`
-                  );
+                  try {
+                    const created = await apiCreateLocation({
+                      code: newLocCode.toUpperCase(),
+                      name: newLocName,
+                      city: newLocCity || newLocName,
+                      country: newLocCountry || 'Indonesia',
+                      type: newLocType,
+                      latitude: Number(newLocLat),
+                      longitude: Number(newLocLng),
+                    });
+                    setLocations((prev) => [created, ...prev]);
+                    setNewLocCode('');
+                    setNewLocName('');
+                    setNewLocCity('');
+                    setNewLocCountry('');
+                    showToast(
+                      isId
+                        ? `Berhasil menambahkan lokasi ${created.name} (${created.code}).`
+                        : `Added location ${created.name} (${created.code}).`
+                    );
+                  } catch (err) {
+                    showToast(
+                      err instanceof ApiError
+                        ? `Gagal menambahkan lokasi (${err.status}): ${err.message}`
+                        : 'Gagal menambahkan lokasi.'
+                    );
+                  }
                 }}
                 className="bg-white border border-[#E3E9F3] rounded-xl p-5 space-y-4 text-[12.5px]"
               >

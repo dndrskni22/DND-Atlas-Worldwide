@@ -27,7 +27,7 @@ interface NewShipmentModalProps {
     type: LocationType;
     latitude: number;
     longitude: number;
-  }) => Location;
+  }) => Promise<Location | null>;
   onCreateShipment: (payload: {
     mode: TransportMode;
     route_code?: string;
@@ -42,7 +42,7 @@ interface NewShipmentModalProps {
     total_volume_cbm: number;
     expected_departure: string;
     expected_arrival: string;
-  }) => { valid: boolean; status_code: number; message: string; errors: Record<string, string[]> };
+  }) => Promise<{ valid: boolean; status_code: number; message: string; errors: Record<string, string[]> }>;
 }
 
 export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
@@ -199,9 +199,9 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
     }
   };
 
-  const handleSaveInlineHub = () => {
+  const handleSaveInlineHub = async () => {
     if (!onCreateLocation || !hubCode.trim() || !hubName.trim()) return;
-    const created = onCreateLocation({
+    const created = await onCreateLocation({
       code: hubCode.trim().toUpperCase(),
       name: hubName.trim(),
       city: hubCity.trim() || hubName.trim(),
@@ -210,6 +210,7 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
       latitude: Number(hubLat),
       longitude: Number(hubLng),
     });
+    if (!created) return;
     if (showInlineHubForm === 'origin') {
       setOriginId(created.id);
     } else if (showInlineHubForm === 'midpoint') {
@@ -221,7 +222,7 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
     setShowInlineHubForm(false);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setValidationError(null);
     setFieldErrors({});
@@ -229,7 +230,7 @@ export const NewShipmentModal: React.FC<NewShipmentModalProps> = ({
     const depIso = expectedDep.endsWith('Z') ? expectedDep : `${expectedDep}:00Z`;
     const arrIso = expectedArr.endsWith('Z') ? expectedArr : `${expectedArr}:00Z`;
 
-    const res = onCreateShipment({
+    const res = await onCreateShipment({
       mode,
       route_code: customRouteCode.trim() || suggestedRouteCode,
       customer_id: Number(customerId),

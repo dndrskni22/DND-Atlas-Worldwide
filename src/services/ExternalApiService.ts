@@ -90,12 +90,47 @@ const HUB_COORDINATE_GAZETTEER: Array<{
 
 export class ExternalApiService {
   /**
-   * Fetches contextual weather for a Location via Open-Meteo API.
-   * Respects timeout (3000ms) and returns documented fallback if unavailable.
+   * Fetches contextual weather for a Location.
+   * Tier 0 (primary): the Laravel backend proxies Open-Meteo through its HTTP
+   * Client (Brief Slide 9) so the key integration lives server-side.
+   * Tier 1: direct Open-Meteo call from the browser. Tier 2: documented fallback.
    * NOTE (Slide 9): Weather is strictly contextual operational metadata and is
    * NEVER presented as AI prediction or proof of delay.
    */
   static async fetchLocationWeather(location: Location): Promise<WeatherSnapshot> {
+    // Tier 0: Laravel telemetry proxy (same origin, Sanctum-authenticated).
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 4000);
+      const res = await fetch(`/api/telemetry/weather?location_id=${location.id}`, {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
+      clearTimeout(timeoutId);
+      if (res.ok) {
+        const body = (await res.json()) as { data?: Record<string, unknown> };
+        const d = body.data;
+        if (d && typeof d.temperature_c === 'number') {
+          return {
+            location_code: String(d.location_code ?? location.code),
+            location_name: `${location.name} (${location.city})`,
+            temperature_c: Number(d.temperature_c),
+            wind_speed_kmh: Number(d.wind_speed_kmh ?? 14),
+            condition_label: String(d.condition_label ?? 'Partly Cloudy'),
+            humidity_pct: Number(d.humidity_pct ?? 75),
+            visibility_km: Number(d.visibility_km ?? 9.8),
+            fetched_at: String(d.fetched_at ?? new Date().toISOString()),
+            source:
+              d.source === 'LIVE_API'
+                ? 'Open-Meteo Live API'
+                : 'Cached Fallback (Service Offline)',
+          };
+        }
+      }
+    } catch {
+      // Fall through to direct Open-Meteo, then the documented fallback.
+    }
+
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 3000);
 
@@ -151,10 +186,11 @@ export class ExternalApiService {
 
   /**
    * Auto-fills WGS84 Latitude, Longitude, City, and Country for any city, port, airport, or UN/LOCODE.
-   * Uses 3 tiers:
+   * Uses 4 tiers:
    * 1. Instant verified Logistics Hub Gazetteer (<1ms)
-   * 2. Open-Meteo Geocoding API (CORS-friendly, fast global lookup)
-   * 3. OpenStreetMap Nominatim API
+   * 2. Laravel telemetry proxy (Nominatim via Laravel HTTP Client, Brief Slide 9)
+   * 3. Open-Meteo Geocoding API (CORS-friendly, fast global lookup)
+   * 4. OpenStreetMap Nominatim API
    */
   static async geocodePlaceName(query: string): Promise<{
     found: boolean;
@@ -195,7 +231,37 @@ export class ExternalApiService {
       }
     }
 
-    // Tier 2: Open-Meteo Global Geocoding API (Fast & CORS-enabled)
+    // Tier 2: Laravel telemetry proxy (Nominatim via Laravel HTTP Client, Brief Slide 9)
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 4000);
+      const res = await fetch(`/api/telemetry/geocode?q=${encodeURIComponent(trimmed)}`, {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
+      clearTimeout(timeoutId);
+      if (res.ok) {
+        const body = (await res.json()) as { data?: Record<string, unknown> };
+        const d = body.data;
+        if (d && d.found === true) {
+          const displayName = String(d.display_name ?? trimmed);
+          const parts = displayName.split(',').map((s) => s.trim());
+          return {
+            found: true,
+            latitude: Number(d.latitude),
+            longitude: Number(d.longitude),
+            city: (d.city as string | undefined) || parts[0] || trimmed,
+            country: (d.country as string | undefined) || parts[parts.length - 1] || 'Indonesia',
+            display_name: displayName,
+            source: 'OpenStreetMap Nominatim',
+          };
+        }
+      }
+    } catch {
+      // Fall through to direct geocoding tiers.
+    }
+
+    // Tier 3: Open-Meteo Global Geocoding API (Fast & CORS-enabled)
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 3000);

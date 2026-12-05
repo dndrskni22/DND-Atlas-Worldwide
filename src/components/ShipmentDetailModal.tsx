@@ -69,7 +69,7 @@ interface ShipmentDetailModalProps {
     longitude: number;
     description: string;
     revised_eta?: string;
-  }) => { valid: boolean; message: string };
+  }) => Promise<{ valid: boolean; message: string }>;
   onReportException: (payload: {
     shipment_id: number;
     exception_type: ExceptionType;
@@ -77,8 +77,8 @@ interface ShipmentDetailModalProps {
     title: string;
     description: string;
     delay_hours_added: number;
-  }) => { valid: boolean; message: string };
-  onResolveException: (exceptionId: number, notes: string) => void;
+  }) => Promise<{ valid: boolean; message: string }>;
+  onResolveException: (exceptionId: number, notes: string) => Promise<void>;
 }
 
 export const ShipmentDetailModal: React.FC<ShipmentDetailModalProps> = ({
@@ -226,7 +226,7 @@ export const ShipmentDetailModal: React.FC<ShipmentDetailModalProps> = ({
   const allowedEvents = MODE_EVENT_VOCABULARY[shipment.mode] || [];
   const isDelayedActive = etaEval.is_delayed && shipment.status !== ShipmentStatus.DELIVERED;
 
-  const handleEventSubmit = (e: React.FormEvent) => {
+  const handleEventSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const chosenLoc = locations.find((l) => l.id === Number(eventLocationId)) || destination || origin;
     const isoTs = eventTimestamp.endsWith('Z')
@@ -239,7 +239,7 @@ export const ShipmentDetailModal: React.FC<ShipmentDetailModalProps> = ({
           : `${revisedEta}:00Z`
         : undefined;
 
-    const result = onAddTrackingEvent({
+    const result = await onAddTrackingEvent({
       shipment_id: shipment.id,
       event_type: eventType,
       status_after: statusAfter ? (statusAfter as ShipmentStatus) : null,
@@ -261,9 +261,9 @@ export const ShipmentDetailModal: React.FC<ShipmentDetailModalProps> = ({
     }
   };
 
-  const handleExceptionSubmit = (e: React.FormEvent) => {
+  const handleExceptionSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = onReportException({
+    const res = await onReportException({
       shipment_id: shipment.id,
       exception_type: excType,
       severity: excSeverity,

@@ -14,6 +14,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import loginHeroTerminal from '../assets/images/login_hero_terminal_1794057885520.jpg';
+import { setStoredAuth } from '../services/apiClient';
 
 interface LoginPageProps {
   users: User[];
@@ -69,19 +70,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       return;
     }
 
-    const matchedUser = users.find(
-      (u) => u.email.toLowerCase() === normalizedEmail
-    );
-
-    if (!matchedUser) {
-      setErrorMessage(
-        isId
-          ? 'Akun tidak ditemukan. Gunakan tombol Masuk Instan di bawah atau periksa README.md.'
-          : 'Account not found. Please check README.md for registered Admin, Operator, and Customer emails.'
-      );
-      return;
-    }
-
+    // Primary path: the Laravel API (Sanctum). Works for any registered user,
+    // not just the demo accounts in the local list.
     try {
       const res = await fetch('/api/login', {
         method: 'POST',
@@ -98,11 +88,31 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       }
       if (res.ok) {
         const data = (await res.json()) as { token?: string; access_token?: string; user?: User };
-        onLoginSuccess(data.user || matchedUser, data.token || data.access_token);
-        return;
+        const user =
+          data.user || users.find((u) => u.email.toLowerCase() === normalizedEmail);
+        const token = data.token || data.access_token;
+        if (user) {
+          if (rememberMe && token) setStoredAuth(user, token);
+          onLoginSuccess(user, token);
+          return;
+        }
       }
+      // Any other non-OK status falls through to the local demo check below.
     } catch {
-      // Fallback if running without backend API listener
+      // No backend listener: fall back to the local demo check below.
+    }
+
+    const matchedUser = users.find(
+      (u) => u.email.toLowerCase() === normalizedEmail
+    );
+
+    if (!matchedUser) {
+      setErrorMessage(
+        isId
+          ? 'Akun tidak ditemukan. Gunakan tombol Masuk Instan di bawah atau periksa README.md.'
+          : 'Account not found. Please check README.md for registered Admin, Operator, and Customer emails.'
+      );
+      return;
     }
 
     if (password !== 'password123') {
@@ -131,7 +141,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       });
       if (res.ok) {
         const data = (await res.json()) as { token?: string; access_token?: string; user?: User };
-        onLoginSuccess(data.user || matched, data.token || data.access_token);
+        const token = data.token || data.access_token;
+        if (rememberMe && token) setStoredAuth(data.user || matched, token);
+        onLoginSuccess(data.user || matched, token);
         return;
       }
     } catch {
