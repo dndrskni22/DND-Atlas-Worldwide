@@ -21,7 +21,7 @@ class ExceptionController
      */
     public function index(Request $request, int $id): JsonResponse
     {
-        $shipment = Shipment::with('exceptions')->find($id);
+        $shipment = Shipment::with('exceptions.reportedBy')->find($id);
         if (!$shipment) {
             return response()->json(['error' => 'NOT_FOUND', 'message' => 'Shipment not found.'], 404);
         }

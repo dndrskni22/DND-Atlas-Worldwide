@@ -20,7 +20,7 @@ class TrackingEventController
      */
     public function index(Request $request, int $id): JsonResponse
     {
-        $shipment = Shipment::with('trackingEvents')->find($id);
+        $shipment = Shipment::with('trackingEvents.recordedBy')->find($id);
         if (!$shipment) {
             return response()->json(['error' => 'NOT_FOUND', 'message' => 'Shipment not found.'], 404);
         }

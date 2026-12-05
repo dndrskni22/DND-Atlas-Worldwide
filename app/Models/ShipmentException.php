@@ -31,6 +31,13 @@ class ShipmentException extends Model
         ];
     }
 
+    protected $appends = ['reported_by_name'];
+
+    public function getReportedByNameAttribute(): ?string
+    {
+        return $this->reportedBy?->name;
+    }
+
     public function shipment(): BelongsTo
     {
         return $this->belongsTo(Shipment::class, 'shipment_id');

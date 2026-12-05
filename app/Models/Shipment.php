@@ -19,6 +19,7 @@ class Shipment extends Model
         'mode',
         'vehicle_ref',
         'origin_location_id',
+        'midpoint_location_id',
         'destination_location_id',
         'cargo_type',
         'total_weight_kg',
@@ -60,6 +61,11 @@ class Shipment extends Model
     public function destinationLocation(): BelongsTo
     {
         return $this->belongsTo(Location::class, 'destination_location_id');
+    }
+
+    public function midpointLocation(): BelongsTo
+    {
+        return $this->belongsTo(Location::class, 'midpoint_location_id');
     }
 
     public function items(): HasMany

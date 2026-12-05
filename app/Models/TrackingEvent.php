@@ -34,6 +34,13 @@ class TrackingEvent extends Model
         ];
     }
 
+    protected $appends = ['created_by_name'];
+
+    public function getCreatedByNameAttribute(): ?string
+    {
+        return $this->recordedBy?->name;
+    }
+
     public function shipment(): BelongsTo
     {
         return $this->belongsTo(Shipment::class, 'shipment_id');

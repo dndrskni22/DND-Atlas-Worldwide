@@ -6,6 +6,7 @@ use App\Models\AuditLog;
 use App\Models\Carrier;
 use App\Models\Location;
 use App\Models\Shipment;
+use App\Models\TrackingEvent;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -59,11 +60,17 @@ class ShipmentService
     /**
      * Validate Multimodal Option A compatibility between mode, carrier, origin, and destination.
      */
-    public function validateMultimodalCompatibility(string $mode, Carrier $carrier, Location $origin, Location $destination): void
+    public function validateMultimodalCompatibility(string $mode, Carrier $carrier, Location $origin, Location $destination, ?Location $midpoint = null): void
     {
         if ($origin->id === $destination->id) {
             throw ValidationException::withMessages([
                 'destination_location_id' => ['Origin and destination hubs cannot be identical.'],
+            ]);
+        }
+
+        if ($midpoint && ($midpoint->id === $origin->id || $midpoint->id === $destination->id)) {
+            throw ValidationException::withMessages([
+                'midpoint_location_id' => ['Transit midpoint must be different from origin and destination.'],
             ]);
         }
 
@@ -89,13 +96,33 @@ class ShipmentService
         $carrier = Carrier::findOrFail($data['carrier_id']);
         $origin = Location::findOrFail($data['origin_location_id']);
         $destination = Location::findOrFail($data['destination_location_id']);
+        $midpoint = !empty($data['midpoint_location_id'])
+            ? Location::findOrFail($data['midpoint_location_id'])
+            : null;
 
-        $this->validateMultimodalCompatibility($data['mode'], $carrier, $origin, $destination);
+        $this->validateMultimodalCompatibility($data['mode'], $carrier, $origin, $destination, $midpoint);
 
-        return DB::transaction(function () use ($data, $actor, $origin, $destination) {
+        return DB::transaction(function () use ($data, $actor, $origin, $destination, $midpoint, $carrier) {
             $shipment = Shipment::create([
                 ...$data,
                 'status' => $data['status'] ?? 'CREATED',
+            ]);
+
+            // Append-only timeline starts with the registration event (Brief Slide 7).
+            TrackingEvent::create([
+                'shipment_id' => $shipment->id,
+                'event_code' => 'STATUS_CHANGE',
+                'resulting_status' => 'CREATED',
+                'occurred_at' => $data['expected_departure'],
+                'location_id' => $origin->id,
+                'location_name' => $origin->name . ', ' . $origin->city,
+                'latitude' => $origin->latitude,
+                'longitude' => $origin->longitude,
+                'description' => $midpoint
+                    ? "Shipment {$shipment->shipment_number} registered ({$shipment->mode}) via {$carrier->name} with transit midpoint at {$midpoint->name} ({$midpoint->code})."
+                    : "Shipment {$shipment->shipment_number} registered ({$shipment->mode}) via {$carrier->name}.",
+                'is_exception' => false,
+                'recorded_by_user_id' => $actor->id,
             ]);
 
             AuditLog::create([

@@ -94,6 +94,7 @@ class ShipmentController
             'mode' => ['required', 'in:SEA,AIR,ROAD'],
             'vehicle_ref' => ['required', 'string', 'max:120'],
             'origin_location_id' => ['required', 'integer', 'exists:locations,id'],
+            'midpoint_location_id' => ['nullable', 'integer', 'exists:locations,id'],
             'destination_location_id' => ['required', 'integer', 'exists:locations,id'],
             'cargo_type' => ['required', 'string', 'max:180'],
             'total_weight_kg' => ['required', 'numeric', 'gt:0'],
@@ -119,7 +120,7 @@ class ShipmentController
      */
     public function show(Request $request, string $id): JsonResponse
     {
-        $shipment = Shipment::with(['customer', 'carrier', 'originLocation', 'destinationLocation', 'items', 'trackingEvents', 'exceptions'])
+        $shipment = Shipment::with(['customer', 'carrier', 'originLocation', 'destinationLocation', 'midpointLocation', 'items', 'trackingEvents.recordedBy', 'exceptions.reportedBy'])
             ->where('id', $id)
             ->orWhere('shipment_number', $id)
             ->first();

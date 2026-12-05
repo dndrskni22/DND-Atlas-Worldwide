@@ -1,9 +1,12 @@
 <?php
 
+use App\Http\Controllers\Api\AuditLogController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ExceptionController;
 use App\Http\Controllers\Api\MasterDataController;
+use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\ShipmentController;
+use App\Http\Controllers\Api\TelemetryController;
 use App\Http\Controllers\Api\TrackingEventController;
 use Illuminate\Support\Facades\Route;
 
@@ -44,4 +47,16 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/locations', [MasterDataController::class, 'indexLocations']);
     Route::post('/locations', [MasterDataController::class, 'storeLocation']);
     Route::delete('/locations/{id}', [MasterDataController::class, 'destroyLocation']);
+
+    // Notifications (Brief Slide 10 & 11)
+    Route::get('/notifications', [NotificationController::class, 'index']);
+    Route::patch('/notifications/{id}', [NotificationController::class, 'markRead']);
+    Route::post('/notifications/mark-all-read', [NotificationController::class, 'markAllRead']);
+
+    // Audit Logs (Brief Slide 10 & 11, Admin only)
+    Route::get('/audit-logs', [AuditLogController::class, 'index']);
+
+    // External Telemetry via Laravel HTTP Client (Brief Slide 9)
+    Route::get('/telemetry/weather', [TelemetryController::class, 'weather']);
+    Route::get('/telemetry/geocode', [TelemetryController::class, 'geocode']);
 });
