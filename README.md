@@ -38,6 +38,16 @@ Global logistics teams and B2B cargo owners frequently suffer from fragmented tr
 
 Following **Brief Slide 15 (`Browser → Routes + Middleware → Controllers → Service Layer → Models / Eloquent`)**:
 
+```mermaid
+flowchart LR
+    Browser["Browser (React + Vite / Blade)"] --> Routes["Routes + Middleware (Sanctum / RBAC)"]
+    Routes --> Controllers["Controllers (Web & API)"]
+    Controllers --> Services["Service Layer"]
+    Services --> Models["Models / Eloquent"]
+    Models --> DB[(MySQL 8.0)]
+    Services --> Ext["External APIs (Open-Meteo + Nominatim)"]
+```
+
 ```text
 ├── app/
 │   ├── Http/
@@ -89,7 +99,43 @@ Following **Brief Slide 15 (`Browser → Routes + Middleware → Controllers →
 
 ---
 
-## 4. Login Credentials for Lecturer / Evaluator (`ADMIN`, `OPERATOR`, `CUSTOMER`)
+## 4. Data Model & Entity-Relationship Diagram (Brief Slide 11)
+
+```mermaid
+erDiagram
+    USERS ||--o{ SHIPMENTS : "is customer of"
+    CARRIERS ||--o{ SHIPMENTS : "carries"
+    LOCATIONS ||--o{ SHIPMENTS : "origin / midpoint / destination"
+    SHIPMENTS ||--o{ SHIPMENT_ITEMS : "contains"
+    SHIPMENTS ||--o{ TRACKING_EVENTS : "journey history"
+    LOCATIONS |o--o{ TRACKING_EVENTS : "occurs at"
+    SHIPMENTS ||--o{ SHIPMENT_EXCEPTIONS : "disruptions"
+    SHIPMENTS |o--o{ NOTIFICATIONS : "triggers"
+    USERS ||--o{ TRACKING_EVENTS : "records"
+    USERS ||--o{ SHIPMENT_EXCEPTIONS : "reports"
+    USERS ||--o{ NOTIFICATIONS : "receives"
+    USERS ||--o{ AUDIT_LOGS : "acts in"
+```
+
+### Data Dictionary
+
+| Table | Key Columns | Notes |
+| :--- | :--- | :--- |
+| `users` | `id`, `name`, `email` (unique), `password` (bcrypt), `role` (`ADMIN` / `OPERATOR` / `CUSTOMER`, indexed), `company_name`, `avatar_initials` | Sanctum API tokens live in `personal_access_tokens`; customers are strictly scoped to their own shipments via `ShipmentPolicy` |
+| `carriers` | `id`, `code` (unique), `name`, `mode` (`SEA` / `AIR` / `ROAD`, indexed), `contact_email`, `fleet_summary`, `active` | Multimodal Option A: `carrier.mode` must match `shipment.mode` |
+| `locations` | `id`, `code` (unique), `name`, `city`, `country`, `type` (`SEAPORT` / `AIRPORT` / `DEPOT`, indexed), `latitude`, `longitude` | WGS84 coordinates (`DECIMAL(10,6)`) with UN/LOCODE, IATA, or depot codes; `type` matches transport mode (`SEA`→`SEAPORT`, `AIR`→`AIRPORT`, `ROAD`→`DEPOT`) |
+| `shipments` | `id`, `shipment_number` (unique), `route_code` (indexed), `customer_id` (FK `users`), `carrier_id` (FK `carriers`), `mode`, `vehicle_ref`, `origin_location_id` / `midpoint_location_id` (nullable) / `destination_location_id` (FK `locations`), `cargo_type`, `total_weight_kg`, `total_volume_cbm`, `expected_departure`, `expected_arrival`, `estimated_arrival`, `actual_arrival` (nullable), `status` | Lifecycle `CREATED → BOOKED → PICKED_UP → IN_TRANSIT → DELIVERED` (terminal); composite indexes on `(status, mode)` and `(customer_id, status)`; `midpoint_location_id` supports an optional transit waypoint |
+| `shipment_items` | `id`, `shipment_id` (FK `shipments`, cascade), `sku`, `description`, `quantity`, `unit`, `weight_kg`, `volume_cbm`, `hs_code` | Cargo manifest line items per shipment |
+| `tracking_events` | `id`, `shipment_id` (FK `shipments`, cascade), `event_code`, `resulting_status`, `occurred_at`, `location_id` (FK `locations`, nullable), `location_name`, `latitude`, `longitude`, `description`, `is_exception`, `recorded_by_user_id` (FK `users`) | Append-only chronological timeline indexed on `(shipment_id, occurred_at)`; `event_code` is validated against mode-specific vocabulary in `TrackingService` |
+| `shipment_exceptions` | `id`, `shipment_id` (FK `shipments`, cascade), `exception_type` (`CUSTOMS_HOLD` / `WEATHER_DELAY` / `PORT_CONGESTION` / `DAMAGED` / `MISROUTED` / `DOCUMENTATION_ISSUE`), `severity` (`LOW` / `MEDIUM` / `HIGH`), `status` (`OPEN` / `INVESTIGATING` / `RESOLVED`), `title`, `description`, `detected_at`, `resolved_at` (nullable), `resolution_notes` (nullable), `reported_by_user_id` (FK `users`) | Indexed on `(status, severity)`; `resolved_at` is stamped automatically when transitioned to `RESOLVED` |
+| `notifications` | `id`, `user_id` (FK `users`, cascade), `shipment_id` (FK `shipments`, nullable, cascade), `shipment_number` (nullable), `title`, `message`, `type` (`DELAY_ALERT` / `EXCEPTION_OPENED` / `STATUS_UPDATE`), `is_read`, `created_at` | In-app alerts triggered on status transitions, delay alerts, and raised exceptions |
+| `audit_logs` | `id`, `actor_user_id` (FK `users`), `action` (indexed), `entity_type`, `entity_id`, `summary`, `created_at` | Immutable actor, action, entity, and summary trail (Admin-only via `GET /api/audit-logs`) |
+| `group_settings` | `id`, `group_name`, `primary_route_corridor`, `delay_threshold_hours`, `main_exception_focus`, `primary_kpi` | Runtime scenario config (`delay_threshold_hours` defaults to `12`; mirrors `config/cargotrace.php` and `settings` key-value table in `mysql_schema_and_seed.sql`) |
+| `personal_access_tokens` | `id`, `tokenable_type`, `tokenable_id`, `name`, `token` (unique), `abilities`, `last_used_at`, `expires_at` | Laravel Sanctum Bearer tokens backing `/api/*` endpoints |
+
+---
+
+## 5. Login Credentials for Lecturer / Evaluator (`ADMIN`, `OPERATOR`, `CUSTOMER`)
 
 Authentication is handled via the dedicated **Sign In Page**. To inspect Role-Based Access Control (RBAC) and customer data isolation, sign in using any of the following registered accounts (click **Sign out** in the top bar or sidebar to switch roles):
 
@@ -104,11 +150,45 @@ Authentication is handled via the dedicated **Sign In Page**. To inspect Role-Ba
 
 ---
 
-## 5. VPS Setup & MySQL 8.0 Deployment Instructions
+## 6. VPS Setup & MySQL 8.0 Deployment Instructions
 
 The live demo runs on a VPS behind nginx on port 80, proxied to the
 application server on port 3100 (`dnd-atlas.service`).
 Live link: http://16.16.196.20/
+
+### Local Setup on Windows (PowerShell + XAMPP)
+
+The bash commands in Option A do not work unchanged in PowerShell: `mysql` is usually not on `PATH`, and PowerShell does not support the `<` input-redirection operator. Run these equivalents from the project root instead.
+
+1. **One-time setup — make XAMPP's MySQL available** (then open a new PowerShell window):
+   ```powershell
+   $mysqlBin = "C:\xampp\mysql\bin"
+   if (([Environment]::GetEnvironmentVariable("Path","User") -split ';') -notcontains $mysqlBin) {
+       [Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path","User").TrimEnd(';') + ";$mysqlBin", "User")
+   }
+   ```
+   Optionally add a session alias: `Set-Alias mysql "C:\xampp\mysql\bin\mysql.exe"`.
+
+2. **Create the database and import schema + seed data** (XAMPP `root` has an empty password by default):
+   ```powershell
+   mysql -u root -e "CREATE DATABASE IF NOT EXISTS cargotrace_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+   mysql -u root cargotrace_db -e "source database/mysql_schema_and_seed.sql"
+   ```
+   The second command replaces the bash-only `<` redirection. If `mysql` is still not recognised, use:
+   ```powershell
+   cmd /c '"C:\xampp\mysql\bin\mysql.exe" -u root cargotrace_db < database\mysql_schema_and_seed.sql'
+   ```
+
+3. **Configure `.env` and start the app**:
+   ```powershell
+   Copy-Item .env.example .env
+   # For XAMPP: DB_USERNAME=root, DB_PASSWORD= (empty)
+   composer install --optimize-autoloader
+   php artisan key:generate
+   php artisan serve --host=0.0.0.0 --port=8000
+   ```
+
+> **Choose one schema path.** If you imported `database/mysql_schema_and_seed.sql`, do not also run `php artisan migrate --seed` — the tables already exist and migrations will fail. On a fresh empty database, `php artisan migrate --seed` creates the tables and loads the same seed data.
 
 ### Option A: Native Laravel 12 + MySQL 8.0 on Ubuntu VPS
 1. **Create the MySQL 8.0 database and import schema + seed data**:
@@ -116,6 +196,7 @@ Live link: http://16.16.196.20/
    mysql -u root -p -e "CREATE DATABASE cargotrace_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
    mysql -u root -p cargotrace_db < database/mysql_schema_and_seed.sql
    ```
+   > Already imported the dump? Skip `php artisan migrate --seed` in step 3 — the tables already exist. Use either the SQL dump or migrations, not both.
 2. **Configure `.env` with your MySQL credentials**:
    ```bash
    cp .env.example .env
@@ -144,7 +225,7 @@ This automatically provisions a `mysql:8.0` container, imports `database/mysql_s
 
 ---
 
-## 6. Running Automated Tests (Brief Slide 16 & Slide 22)
+## 7. Running Automated Tests (Brief Slide 16 & Slide 22)
 
 - **Laravel PHPUnit Feature Tests (`tests/Feature/CargoTraceApiTest.php`)**:
   ```bash
@@ -157,7 +238,7 @@ This automatically provisions a `mysql:8.0` container, imports `database/mysql_s
 
 ---
 
-## 7. Project Documentation & Deliverables (Brief Slide 18)
+## 8. Project Documentation & Deliverables (Brief Slide 18)
 
 - **[`docs/DESIGN_SPEC.md`](docs/DESIGN_SPEC.md)**: Visual hierarchy, layout specification, and `#DBF2FC` / `#072D59` / `#FD6E88` color tokens.
 - **[`docs/DESIGN_DECISIONS.md`](docs/DESIGN_DECISIONS.md)**: Justification for Multimodal Option A, carrier/location compatibility matrix, and mode event vocabularies.
@@ -167,7 +248,7 @@ This automatically provisions a `mysql:8.0` container, imports `database/mysql_s
 
 ---
 
-## 8. Credits & Library Attributions (Brief Slides 18 & 20)
+## 9. Credits & Library Attributions (Brief Slides 18 & 20)
 
 - **Framework & ORM**: [Laravel 12](https://laravel.com/) & Eloquent ORM / Laravel Sanctum (MIT License).
 - **Map Engine & Tiles**: [Leaflet.js](https://leafletjs.com/) & [MapLibre GL JS](https://maplibre.org/) with map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL).
